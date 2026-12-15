@@ -186,7 +186,7 @@ class AlignTests(unittest.TestCase):
             self.assertAlmostEqual(sum(h_rs[:-1]), best)
             self.assertEqual(sorted(h), list(range(k + 1)))
 
-    def test_hungarian_without_scipy_exits(self):
+    def test_hungarian_runs_without_scipy(self):
         import builtins
         from unittest import mock
         real_import = builtins.__import__
@@ -198,9 +198,7 @@ class AlignTests(unittest.TestCase):
 
         q2, q3, mask = self._greedy_vs_hungarian_case()
         with mock.patch("builtins.__import__", side_effect=fake_import):
-            with self.assertRaises(SystemExit) as cm:
-                qbar.match_next(q2, q3, mask, "hungarian")
-            self.assertIn("scipy", str(cm.exception.code))
+            self.assertEqual(qbar.match_next(q2, q3, mask, "hungarian")[0], [1, 0, 2])
             self.assertEqual(qbar.match_next(q2, q3, mask, "greedy")[0], [0, 2, 1])
 
     def test_default_method_is_greedy(self):
@@ -1081,7 +1079,7 @@ def _cli_flag(parser, name):
 
 class DocstringTests(unittest.TestCase):
     def test_package_version(self):
-        self.assertEqual(qbar.__version__, "0.3.0")
+        self.assertEqual(qbar.__version__, "0.4.0")
 
     def test_imported_qbar_file(self):
         path = os.path.abspath(qbar.__file__)
@@ -1997,7 +1995,7 @@ class InputFormatTests(unittest.TestCase):
         q_format = _cli_flag(parser, "--q-format")
         self.assertEqual(q_format.help, "Matrix layout to read")
         self.assertEqual(q_format.default, "admixture")
-        self.assertEqual(list(q_format.choices), ["admixture", "meanq", "qopt"])
+        self.assertEqual(list(q_format.choices), ["admixture", "meanq", "qopt", "chromopainter"])
         ind = _cli_flag(parser, "--ind")
         self.assertEqual(ind.help, "EIGENSTRAT .ind, three columns, sample id in column 1")
         self.assertIsNone(ind.default)
@@ -3929,20 +3927,52 @@ def _independent_pearson(a, b):
     return float(np.dot(a, b) / (na * nb))
 
 
+def _brute_match_pearson(a, b):
+    """Clipped Pearson used only to rank columns. The reported r stays unclipped."""
+    value = _independent_pearson(a, b)
+    if value > 1.0:
+        return 1.0
+    if value < -1.0:
+        return -1.0
+    return value
+
+
+def _brute_mse(a, b):
+    d = np.asarray(a, dtype=float) - np.asarray(b, dtype=float)
+    n = int(d.shape[0])
+    if n == 0:
+        return 0.0
+    return float(np.dot(d, d) / n)
+
+
 def _brute_greedy_perm(q_prev, q_new, mask):
-    """Greedy Pearson, strict greater-than, so a tie keeps the smaller column."""
+    """Greedy Pearson. A gap above 1e-12 follows Pearson.
+
+    Inside that window the smaller mean squared difference wins, matching
+    ``match_next``. An equal distance keeps the earlier column.
+    """
+    tie = 1e-12
     k_old = q_prev.shape[1]
     k_new = q_new.shape[1]
     used = set()
     perm = []
     for c in range(k_old):
-        best_j, best_r = None, -2.0
+        best_j, best_r, best_mse = None, -2.0, None
+        prev_col = q_prev[mask, c]
         for j in range(k_new):
             if j in used:
                 continue
-            value = _independent_pearson(q_prev[mask, c], q_new[mask, j])
-            if value > best_r:
-                best_r, best_j = value, j
+            new_col = q_new[mask, j]
+            value = _brute_match_pearson(prev_col, new_col)
+            mse = _brute_mse(prev_col, new_col)
+            if best_j is None or value > best_r + tie:
+                take = True
+            elif abs(value - best_r) <= tie and mse < best_mse:
+                take = True
+            else:
+                take = False
+            if take:
+                best_r, best_j, best_mse = value, j, mse
         perm.append(int(best_j))
         used.add(best_j)
     rest = [j for j in range(k_new) if j not in used]
@@ -4098,6 +4128,37 @@ class AlignCompareTests(unittest.TestCase):
                 self.assertIn("clumppling-ilp was not compared: scipy import failed.", missing)
             finally:
                 so.milp = saved
+
+    def test_align_compare_runs_hungarian_without_scipy(self):
+        import builtins
+        from unittest import mock
+        from qbar.report import write_align_compare
+        q2, q3, _mask = AlignTests()._greedy_vs_hungarian_case()
+        groups = ["A"] * q2.shape[0]
+        aligned, perm, meta = qbar.align_qs(
+            {2: q2, 3: q3}, groups, "", "all", [], 0.75, True, "greedy",
+        )
+        real_import = builtins.__import__
+
+        def fake_import(name, *args, **kwargs):
+            if str(name).startswith("scipy"):
+                raise ImportError("no scipy")
+            return real_import(name, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch("builtins.__import__", side_effect=fake_import):
+                write_align_compare(tmp, {2: q2, 3: q3}, aligned, meta, perm, "greedy")
+            with open(os.path.join(tmp, "align_compare.txt"), encoding="utf-8") as handle:
+                text = handle.read()
+            with open(os.path.join(tmp, "align_compare.tsv"), encoding="utf-8") as handle:
+                rows = [line.rstrip("\n").split("\t") for line in handle.read().splitlines()[1:]]
+        hungarian = [row[3] for row in rows if row[2] == "hungarian"]
+        self.assertEqual(hungarian, ["2", "1", "3"])
+        self.assertIn("hungarian (", text)
+        self.assertNotIn("hungarian was not compared", text)
+        self.assertIn("pong was not compared: scipy import failed.", text)
+        self.assertIn("jaccard was not compared: scipy import failed.", text)
+        self.assertIn("clumppling-ilp was not compared: scipy import failed.", text)
 
 
 def _oracle_greedy_counts(q_by_k, n_boot, seed, groups=None, align_groups=None):
@@ -6427,10 +6488,12 @@ class ClusterFlowTests(unittest.TestCase):
             "K_from\tcol_from\tK_to\tcol_to\tweight\t"
             "weight_definition\tmethod\tlow_confidence"
         )
-        # Identity alignment. Hand shares on the aligned columns:
-        # C1 (0.3, 0.3, 0, 0): all of the mass is on previous C1, weight 1.
+        # The 0.3 and 0.7 columns both have Pearson 1 with previous C1.
+        # Smaller mean squared difference keeps the 0.7 column as aligned C1
+        # and leaves the 0.3 column as the new C3.
+        # C1 (0.7, 0.7, 0, 0): all of the mass is on previous C1, weight 1.
         # C2 (0, 0, 1, 1): all of the mass is on previous C2, weight 1.
-        # C3 (0.7, 0.7, 0, 0): all of the mass is on previous C1, weight 1.
+        # C3 (0.3, 0.3, 0, 0): all of the mass is on previous C1, weight 1.
         # With --align-report, matched C1 and C2 are similarity 1, so "no".
         # C3 is the new column, so the report flag is NA.
         den1 = 0.3 + 0.3 + 0 + 0
@@ -6507,13 +6570,13 @@ class ClusterFlowTests(unittest.TestCase):
             with open(os.path.join(jac, "cluster_flow.tsv"), encoding="utf-8") as handle:
                 jac_lines = handle.read().splitlines()
             self.assertEqual(jac_lines[0], header)
-            # Dominant sets on the identity alignment:
+            # Dominant sets after the L2 tie-break:
             # previous C1 {0,1}, C2 {2,3}
-            # new C1 empty (0.3 loses to 0.7), C2 {2,3}, C3 {0,1}
-            # C1->C3 = 2/2 = 1, C2->C2 = 2/2 = 1, and C1 has no members.
+            # new C1 {0,1} (0.7 beats 0.3), C2 {2,3}, C3 empty
+            # C1->C1 = 2/2 = 1, C2->C2 = 2/2 = 1. The empty column has no edge.
             self.assertEqual(jac_lines[1:], [
+                "2\tC1\t3\tC1\t1.000000\tjaccard\tgreedy\tno",
                 "2\tC2\t3\tC2\t1.000000\tjaccard\tgreedy\tno",
-                "2\tC1\t3\tC3\t1.000000\tjaccard\tgreedy\tNA",
             ])
 
     def test_masked_band_is_half_the_node_height(self):
@@ -12673,6 +12736,269 @@ class FactPackCoverageTests(unittest.TestCase):
             [],
             "flags missing from docs/cli.md: %s" % ", ".join(missing_cli),
         )
+
+
+def _q17_two(n):
+    """Q17 ``two`` indicator block: pure columns, then ``0.3 + 0.4 * q0``."""
+    half = int(n) // 2
+    prev = np.zeros((n, 2), dtype=float)
+    prev[:half, 0] = 1.0
+    prev[half:, 1] = 1.0
+    mixture = np.empty(n, dtype=float)
+    mixture[:half] = 0.7
+    mixture[half:] = 0.3
+    return prev, np.column_stack([prev, mixture])
+
+
+class AffinePearsonTieTests(unittest.TestCase):
+    def test_q17_two_keeps_the_pure_column(self):
+        from qbar.align import col_pearson, match_next
+        from qbar.report import split_parent_of
+
+        for n in (200, 1000):
+            prev, nxt = _q17_two(n)
+            pure = prev[:, 0]
+            clipped = col_pearson(pure, 0.3 + 0.4 * pure)
+            self.assertLessEqual(clipped, 1.0)
+            self.assertGreater(clipped, 1.0 - 1e-6)
+            mask = np.ones(n, dtype=bool)
+            for method in ("greedy", "hungarian"):
+                with self.subTest(n=n, method=method, order="file"):
+                    perm, _scores = match_next(prev, nxt, mask, method)
+                    self.assertEqual(list(perm), [0, 1, 2])
+                    parent, share, _runner, runner = split_parent_of(
+                        prev, nxt[:, perm[-1]], mask,
+                    )
+                    self.assertEqual(parent, 0)
+                    self.assertAlmostEqual(share, 0.7, places=6)
+                    self.assertAlmostEqual(runner, 0.3, places=6)
+                with self.subTest(n=n, method=method, order="mixture-first"):
+                    swapped = np.column_stack([nxt[:, 2], nxt[:, 1], nxt[:, 0]])
+                    perm, _scores = match_next(prev, swapped, mask, method)
+                    self.assertEqual(list(perm), [2, 1, 0])
+                    parent, share, _runner, runner = split_parent_of(
+                        prev, swapped[:, perm[-1]], mask,
+                    )
+                    self.assertEqual(parent, 0)
+                    self.assertAlmostEqual(share, 0.7, places=6)
+                    self.assertAlmostEqual(runner, 0.3, places=6)
+
+    def test_align_method_help_names_replicate_pearson(self):
+        action = next(
+            item for item in qbar.build_parser()._actions
+            if "--align-method" in item.option_strings
+        )
+        self.assertIn("within-K replicates by Pearson", action.help)
+        self.assertIn("cross-K scores use G'", action.help)
+
+
+class CircularVectorCapCliTests(unittest.TestCase):
+    def test_over_cap_circular_cli_creates_nothing(self):
+        from unittest import mock
+        import qbar.plot_circular as plot_circular
+        with tempfile.TemporaryDirectory() as tmp:
+            q_path = os.path.join(tmp, "t.2.Q")
+            np.savetxt(q_path, [[0.7, 0.3], [0.2, 0.8]], fmt="%.6f")
+            ids = os.path.join(tmp, "ids.txt")
+            with open(ids, "w", encoding="utf-8") as handle:
+                handle.write("a\nb\n")
+            out = os.path.join(tmp, "out")
+            with mock.patch.object(plot_circular, "CIRCULAR_VECTOR_CAP", 0):
+                with self.assertRaises(SystemExit) as caught:
+                    qbar.main([
+                        "--q", q_path,
+                        "--ids", ids,
+                        "--circular",
+                        "--vector", "svg",
+                        "--outdir", out,
+                    ])
+            message = caught.exception.code
+            if not isinstance(message, str):
+                message = str(caught.exception)
+            self.assertIn("subpaths after merging", message)
+            self.assertIn("cap of 0", message)
+            self.assertIn("--vector off", message)
+            self.assertFalse(os.path.exists(out))
+            self.assertFalse(os.path.exists(os.path.join(out, "order.tsv")))
+            self.assertFalse(os.path.exists(os.path.join(out, "circular.svg")))
+            self.assertFalse(os.path.exists(os.path.join(out, "circular.pdf")))
+            self.assertFalse(os.path.exists(os.path.join(out, "circular.png")))
+            self.assertFalse(os.path.exists(os.path.join(out, "linkage_global.tsv")))
+
+
+class PearsonMseTieBreakTests(unittest.TestCase):
+    """|r1 - r2| <= 1e-12 follows MSE. A larger gap follows Pearson."""
+
+    def _match(self, method, columns):
+        """One old column against ``columns``, a list of (r, mse) pairs.
+
+        Column j is identified by ``q_new[0, j] == j``. Both matchers read
+        Pearson and MSE through ``col_pearson`` and ``_col_mse``.
+        """
+        from unittest import mock
+        n_new = len(columns)
+        q_prev = np.zeros((2, 1))
+        q_new = np.zeros((2, n_new))
+        for j in range(n_new):
+            q_new[0, j] = j
+        mask = np.ones(2, dtype=bool)
+        table = {j: columns[j] for j in range(n_new)}
+
+        def fake_pearson(_prev, new_col):
+            return table[int(new_col[0])][0]
+
+        def fake_mse(_prev, new_col):
+            return table[int(new_col[0])][1]
+
+        with mock.patch("qbar.align.col_pearson", side_effect=fake_pearson), \
+                mock.patch("qbar.align._col_mse", side_effect=fake_mse):
+            perm, rs = qbar.match_next(q_prev, q_new, mask, method)
+        return perm, rs
+
+    def test_tie_window_and_strict_gap(self):
+        low = (0.9, 0.0)
+        tied_worse = (0.9 + 1e-12, 10.0)
+        close_mse = (0.9, 0.01)
+        tied_mse = (0.9 + 1e-12, 0.02)
+        strict = (0.9 + 1e-11, 10.0)
+        cases = (
+            ("tie-mse-0", low, tied_worse, low),
+            ("tie-mse-0.01", close_mse, tied_mse, close_mse),
+            ("strict-r", low, strict, strict),
+        )
+        for method in ("greedy", "hungarian"):
+            for name, left, right, winner in cases:
+                for order in ((left, right), (right, left)):
+                    with self.subTest(method=method, name=name, order=order):
+                        perm, rs = self._match(method, list(order))
+                        chosen = order[perm[0]]
+                        self.assertEqual(chosen, winner)
+                        self.assertAlmostEqual(rs[0], winner[0])
+                        self.assertIsNone(rs[-1])
+
+    def test_hungarian_sum_keeps_the_tie_across_rows(self):
+        """Three tied rows must not spend a match on the worse MSE column.
+
+        Each old column has its own r=0.9, mse=0 column. One extra column
+        is r=0.9+1e-12, mse=10. Those Pearson values share a snapped
+        anchor, so the extra column stays unmatched.
+        """
+        from unittest import mock
+        n_old = 3
+        n_new = 4
+        q_prev = np.zeros((2, n_old))
+        q_new = np.zeros((2, n_new))
+        for c in range(n_old):
+            q_prev[0, c] = c
+        for j in range(n_new):
+            q_new[0, j] = j
+        mask = np.ones(2, dtype=bool)
+
+        def fake_pearson(prev, new_col):
+            old = int(prev[0])
+            new = int(new_col[0])
+            if new == old:
+                return 0.9
+            if new == n_new - 1:
+                return 0.9 + 1e-12
+            return -1.0
+
+        def fake_mse(prev, new_col):
+            old = int(prev[0])
+            new = int(new_col[0])
+            if new == old:
+                return 0.0
+            if new == n_new - 1:
+                return 10.0
+            return 1.0
+
+        with mock.patch("qbar.align.col_pearson", side_effect=fake_pearson), \
+                mock.patch("qbar.align._col_mse", side_effect=fake_mse):
+            perm, rs = qbar.match_next(q_prev, q_new, mask, "hungarian")
+        self.assertEqual(perm[:n_old], [0, 1, 2])
+        self.assertEqual(perm[-1], 3)
+        self.assertEqual(rs[:n_old], [0.9, 0.9, 0.9])
+        self.assertIsNone(rs[-1])
+
+    def test_hungarian_maximizes_cardinal_pearson_sum(self):
+        """MSE on the better Pearson edges must not change the cardinal sum.
+
+        The third column is r=-1 so the stated 2 by 2 choice is the only
+        competitive injection. ``match_next`` still needs K+1 columns.
+        """
+        from unittest import mock
+        # name, pearson rows, mse rows, matched columns
+        cases = (
+            (
+                "0.99 beats 0.21",
+                [[0.99, 0.10, -1.0], [0.11, 0.00, -1.0]],
+                [[100.0, 0.0, 0.0], [0.0, 100.0, 0.0]],
+                [0, 1],
+            ),
+            (
+                "1.01 beats 0.99",
+                [[0.99, 0.50, -1.0], [0.51, 0.00, -1.0]],
+                [[0.0, 100.0, 0.0], [100.0, 0.0, 0.0]],
+                [1, 0],
+            ),
+        )
+        for name, pearson, mse, expect in cases:
+            with self.subTest(name=name):
+                q_prev = np.zeros((2, 2))
+                q_new = np.zeros((2, 3))
+                q_prev[0, 0] = 0
+                q_prev[0, 1] = 1
+                for j in range(3):
+                    q_new[0, j] = j
+                mask = np.ones(2, dtype=bool)
+
+                def fake_pearson(prev, new_col, pearson=pearson):
+                    return pearson[int(prev[0])][int(new_col[0])]
+
+                def fake_mse(prev, new_col, mse=mse):
+                    return mse[int(prev[0])][int(new_col[0])]
+
+                with mock.patch("qbar.align.col_pearson", side_effect=fake_pearson), \
+                        mock.patch("qbar.align._col_mse", side_effect=fake_mse):
+                    perm, rs = qbar.match_next(q_prev, q_new, mask, "hungarian")
+                self.assertEqual(perm[:2], expect)
+                self.assertEqual(perm[2], 2)
+                chosen = sum(pearson[i][expect[i]] for i in range(2))
+                rival_cols = [1 - col for col in expect]
+                rival = sum(pearson[i][rival_cols[i]] for i in range(2))
+                self.assertGreater(chosen, rival)
+                self.assertAlmostEqual(sum(rs[:-1]), chosen)
+
+
+class CircularWongPaletteCliTests(unittest.TestCase):
+    def _run(self, folder, extra):
+        q_path = os.path.join(folder, "t.2.Q")
+        np.savetxt(q_path, [[0.7, 0.3], [0.2, 0.8]], fmt="%.6f")
+        ids = os.path.join(folder, "ids.txt")
+        with open(ids, "w", encoding="utf-8") as handle:
+            handle.write("a\nb\n")
+        out = os.path.join(folder, "out")
+        code = qbar.main([
+            "--q", q_path,
+            "--ids", ids,
+            "--circular",
+            "--vector", "svg",
+            "--outdir", out,
+        ] + extra)
+        self.assertEqual(code, 0)
+        with open(os.path.join(out, "circular.svg"), encoding="utf-8") as handle:
+            return handle.read().lower()
+
+    def test_default_circular_uses_wong_and_science_is_explicit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            default_svg = self._run(folder, [])
+        self.assertIn("#0072b2", default_svg)
+        self.assertIn("#e69f00", default_svg)
+        self.assertNotIn("#dc1f26", default_svg)
+        with tempfile.TemporaryDirectory() as folder:
+            science_svg = self._run(folder, ["--palette", "science"])
+        self.assertIn("#dc1f26", science_svg)
+        self.assertNotIn("#0072b2", science_svg)
 
 
 if __name__ == "__main__":

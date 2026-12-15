@@ -2,7 +2,13 @@
 
 [English](README.md)
 
-qbar 是一个命令行工具，只需运行 `python3 qbar.py` 一个脚本即可工作。它读取 ADMIXTURE 的 `.Q` 矩阵文件，并对样本进行排序，其中 `.Q` 文件记录了每个样本归属于各个推断祖先群体的比例。它还能在不同的 K 值之间对齐列，这里的 K 值代表设定的祖先群体数量，最后绘制出展示群体遗传成分构成的群体结构条形图（支持 PNG 和 PDF 格式）。新功能不会改变默认行为，如果不加任何新选项，运行结果与之前完全一致。
+qbar 把连续的 K 对齐到 K+1，包括 K+1 大于 8 的情形，并给出每个新列的父列份额和次大份额。它按行重抽样，记录一次列匹配再次出现的次数，也可以记下不同对齐方法在哪里不一致。`clumpp-full` 和 `clumpp-greedy` 在 K+1 大于 8 时停止。`clumpp-largek` 和其他方法会继续。
+
+这些是固定 Q 矩阵上的诊断。它们概括 Q 矩阵的结构。它们不是祖先群体存在过的证明，不是某一次跨 K 分裂对应一次有年代的混合事件的证明，也不是混合模型拟合基因型的证明（R8）。Lawson, van Dorp and Falush 2018, Nature Communications 9:3258, [https://doi.org/10.1038/s41467-018-05257-7](https://doi.org/10.1038/s41467-018-05257-7)。evalAdmix：Garcia-Erill and Albrechtsen 2020, Molecular Ecology Resources, [https://doi.org/10.1111/1755-0998.13171](https://doi.org/10.1111/1755-0998.13171)。
+
+qbar 读取 Q 矩阵并对样本排序，然后画出 PNG 和 PDF 条形图。`.Q` 文件的每一行是一个样本的成分比例，K 是列数。命令是 `python3 qbar.py`。新功能不会改变默认行为，如果不加任何新选项，运行结果与之前完全一致。
+
+浏览器页面只画 ADMIXTURE 风格 Q 文件的条形图。同一 K 的重复（`--replicates`）、ChromoPainter 和圆形图只在命令行。说明见 [docs/web.md](docs/web.md)。
 
 ![Demo panel](docs/img/a_demo_panel.png)
 
@@ -12,7 +18,7 @@ qbar 是一个命令行工具，只需运行 `python3 qbar.py` 一个脚本即�
 
 ## 安装
 
-运行 qbar 需要安装 Python 3 以及 `numpy` 和 `Pillow` 这两个基础扩展包。默认的贪心（greedy）对齐算法和所有其他基础功能只需要 `numpy` 和 `Pillow` 即可运行。只有在使用 `--within hclust`、`--within-group X=hclust`（以及所有 `--hclust-*` 选项）进行层次聚类排序，或者使用 `--align-method` 的 `hungarian`、`pong` 和 `jaccard` 对齐方法时，才需要额外用到科学计算包 `scipy`。`scipy` 已经包含在依赖列表文件 `requirements.txt` 中。
+运行 qbar 需要 Python 3。发布用的安装（`requirements.txt` 和 `pip install .`）包含 `numpy`、`scipy` 和 `Pillow`。层次聚类（`--within hclust`、`--within-group X=hclust` 以及所有 `--hclust-*` 选项）会调用 `scipy`。`--align-method hungarian` 用纯 Python 运行，不需要 scipy。`--align-method pong` 和 `jaccard` 调用 `scipy.optimize.linear_sum_assignment`，`clumppling-ilp` 调用 `scipy.optimize.milp`。`greedy`、`clumpp-full`、`clumpp-greedy` 和 `clumpp-largek` 不调用 scipy。GitHub Actions 在 Python 3.9、3.12 和 3.13 上运行测试。
 
 ```bash
 git clone https://github.com/Xuzhen-Li/qbar.git
@@ -36,15 +42,15 @@ pip install .
 
 安装后的命令是 `qbar`。在检出目录里不安装，直接运行 `python3 qbar.py` 仍然可以。
 
-本工具已在 Python 3.13.5、`numpy` 2.5.4、`Pillow` 12.3.0 和 `scipy` 1.18.1 环境下完成测试。你可以运行以下命令进行自检，共有 75 项测试通过：
+本机核对用过 Python 3.13.5、`numpy` 2.5.4、`Pillow` 12.3.0 和 `scipy` 1.18.1。GitHub Actions 会安装 `.[config]` 并运行：
 
 ```bash
-python3 test_qbar.py
+python3 -m unittest test_qbar.py test_chromopainter.py test_circular.py
 ```
 
 ## 输入文件
 
-第一个输入是 Q 矩阵（`.Q`）文件，它记录了祖先成分比例，文件中每一行代表一个样本。读入后的数值如果是 NaN，或低于 -1e-6，或高于 1+1e-4，会被拒绝。某一行读入后若 abs(sum - 1) > 0.05，这一行仍然画出来，并给出警告。只读空白分隔的数字 `.Q` 或 `.q` 文件。`--q` 传入目录时，会读取其中的 `.Q` 和 `.q` 文件。
+第一个输入是 Q 矩阵（`.Q`）文件，它记录了祖先成分比例，文件中每一行代表一个样本。读入后的数值如果是 NaN，或低于 -1e-6，或高于 1+1e-4，会被拒绝。某一行读入后若 abs(sum - 1) > 0.05，这一行仍然画出来，并给出警告。只读空白分隔的数字 `.Q` 或 `.q` 文件。`--q` 传入目录时，会读取其中的 `.Q` 和 `.q` 文件。`--q-format meanq` 从该目录读取 `.meanQ` 和 `.meanq`，`qopt` 读取 `.qopt` 和 `.QOPT`。`--q-format chromopainter` 拒绝目录，需要传入绘图文件或加引号的通配符。
 
 ```text
 0.048906 0.126240 0.516154 0.158683 0.000010 0.002808 0.000010 0.147189
@@ -64,7 +70,7 @@ python3 test_qbar.py
 10-A 10-A 0 0 0 -9
 ```
 
-第三个输入是分组表，分组表是带有表头的制表符分隔（tsv）或逗号分隔（csv）表格文件，用于记录每个样本所属的群体名称，你需要通过 `--groups` 传入该文件，并用 `--id-col` 和 `--group-col` 分别指定样本编号列和分组列的列名。
+第三个输入是分组表，分组表是带有表头的制表符分隔（tsv）或逗号分隔（csv）表格文件，用于记录每个样本所属的群体名称，你需要通过 `--groups` 传入该文件，并用 `--id-col` 和 `--group-col` 分别指定样本编号列和分组列的列名。`--id-col` 的默认值是 `analysis_IID`，`--group-col` 的默认值是 `Dong_Grp`。演示表的列名是 `id` 和 `group`，所以下面的命令写了 `--id-col id --group-col group`。
 
 ```text
 id	group
@@ -264,7 +270,7 @@ python3 qbar.py --q 'demo/2448/ref2448_pruned.[2-6].Q' --fam demo/2448/ref2448_p
 
 你可以通过 `--align-method` 选择对齐方法，可选 `greedy`、`hungarian`、`pong` 或 `jaccard`，其中 `greedy` 是默认值，所有方法都会使用相同的样本集合进行计算。每种方法比的是什么，写在[如何选择对齐方法](docs/choosing-alignment-method.md)。
 
-* `greedy`：贪心算法（即每一步都直接做当前看来最优的选择），它会按 `C1`、`C2` 等顺序依次为每个旧列挑选尚未被使用且皮尔逊相关系数 `r`（衡量两列数值变化趋势一致性的指标）最高的新列；如果遇到得分并列，则优先选择编号较小的列；当匹配的皮尔逊相关系数小于 0.5 时，会在标准错误输出 `stderr`（即终端里专门显示警告和报错信息的通道）中打印警告。这种方法速度快，在各列对应关系清晰时表现良好，但列的先后处理顺序可能会影响最终结果。
+* `greedy`：贪心算法（即每一步都直接做当前看来最优的选择），它会按 `C1`、`C2` 等顺序依次为每个旧列挑选尚未被使用且皮尔逊相关系数 `r`（衡量两列数值变化趋势一致性的指标）最高的新列；皮尔逊相关系数被限制在 -1 到 1。两个未使用列的相关系数相差不超过 1e-12 时，选择均方误差更小的列；距离相同则保留更早的列。当匹配的皮尔逊相关系数小于 0.5 时，会在标准错误输出 `stderr`（即终端里专门显示警告和报错信息的通道）中打印警告。这种方法速度快，在各列对应关系清晰时表现良好，但列的先后处理顺序可能会影响最终结果。
 * `hungarian`：匈牙利算法（一种寻找全局最优一对一匹配的数学算法），它会找出整体皮尔逊相关系数总和最高的一对一列匹配方案。当 `greedy` 提示皮尔逊相关系数过低，或者有两列同时争夺同一个匹配目标时，建议使用此方法。在演示数据集上，它生成的列顺序与 `greedy` 相同。
 * `pong`：参考 Behr et al. 2016 的思路，但属于 qbar 自己的独立实现，并未直接调用 pong 软件的代码。它按照 pong 手册中的公式 1，在满足 `a_i + b_i > 0`（即两个待比较列中至少有一列占比大于 0）的样本上计算相似度（而 pong 原版代码则是筛选占比至少达到 `0.1/K` 的样本）。该方法会尝试将新 K 值下的每一对列合并成一列来进行测试，与获胜合并列匹配上的那个旧列就是发生分化的父列（即随着 K 增加而一分为二的祖先成分），至于分化出的两半中哪一半留在父列原本的位置，则遵循 qbar 自己的规则。使用该方法时，`align.tsv` 的列名为 `K_to`、`n_mask`、`pong_sim` 和 `split_parent`，且不会输出皮尔逊相关系数警告。当某个祖先成分在 K 增加时明显一分为二时适合使用此方法，在演示数据集上它的结果顺序与 `greedy` 相同。
 * `jaccard`：这是 qbar 独创的方法，它根据哪些样本主要归属于哪一列来进行匹配。你可以通过 `--jaccard-set` 定义每一列的成员集合，默认的 `dominant` 会把在该列占比最高的样本归入集合，而 `threshold` 则会把该列占比至少达到 `--jaccard-cut`（默认值为 `0.5`）的样本归入集合；随后计算两个集合的杰卡德指数（Jaccard，等于两个集合共同拥有的样本数除以两个集合合并后的总样本数）。使用该方法时，`align.tsv` 的列名为 `K_to`、`n_mask` 和 `jaccard`。与其他工具相比，CLUMPAK 和 CLUMPP 是直接根据 Q 矩阵数值的整体相似度来对齐，而 `jaccard` 则是利用成员集合的重叠度来对齐。需要注意的是，配合 `--anchor-group` 使用时，被锚定在 `C1` 的成分可能会在中途离开 `C1`（例如在演示数据的 K10 到 K12 中，`W-Ad` 留在了 `C1`，而 `WWE1` 变成了 `C10`）。当数据集中存在大量混合样本（admixed，即一个样本同时混有多个比例相近的祖先成分）时，建议尝试将 `--jaccard-set` 设为 `threshold`。
@@ -383,8 +389,8 @@ K=2 -> K=3 (people used: 2448)
 - `hclust 需要 scipy（scipy.cluster.hierarchy）`
   当前环境没有 scipy 库，使用 pip 安装。
 
-- `--align-method hungarian 需要 scipy（scipy.optimize）`
-  `hungarian`、`pong` 和 `jaccard` 这三种对齐方法都需要用到 `scipy`（报错信息会显示你当时实际选择的方法名），请运行 `pip install scipy` 安装（`scipy` 已包含在 `requirements.txt` 中），或者改用默认的 `greedy` 方法。
+- `--align-method pong 需要 scipy（scipy.optimize）`
+  这条报错出现在 `pong` 或 `jaccard`。这两种方法调用 `scipy.optimize.linear_sum_assignment`。`hungarian` 是纯 Python，不会发出这条报错。请运行 `pip install scipy`（`scipy` 已包含在 `requirements.txt` 中），或改用 `greedy` 或 `hungarian`。
 
 - `--hclust-linkage ward 需要 --hclust-dist euclidean，收到 correlation`
   `ward` 连接方法只能搭配 `euclidean`（欧氏距离）使用，请加上 `--hclust-dist euclidean` 选项，或者将连接方法改为 `average` 或 `complete`。
@@ -396,3 +402,48 @@ K=2 -> K=3 (people used: 2448)
 - 最优叶节点排序（Optimal leaf ordering）参考了 Bar-Joseph Z, Gifford DK, Jaakkola TS. Bioinformatics 2001;17 Suppl 1:S22-S29，doi 为 [10.1093/bioinformatics/17.suppl_1.S22](https://doi.org/10.1093/bioinformatics/17.suppl_1.S22)。
 - CLUMPP 参考了 Jakobsson and Rosenberg 2007 Bioinformatics 23:1801，doi 为 [10.1093/bioinformatics/btm233](https://doi.org/10.1093/bioinformatics/btm233)。
 - 标签切换背景（Label switching，即不同运行或不同 K 值之间各列的顺序和标签发生任意变动的问题）参考了 Alexander, Novembre and Lange 2009 Genome Res 19:1655，doi 为 [10.1101/gr.094052.109](https://doi.org/10.1101/gr.094052.109)。
+
+## fastSTRUCTURE、NGSadmix 与 ChromoPainter
+
+fastSTRUCTURE 写出没有表头、也没有样本列的后验均值。Raj, Stephens, and Pritchard 2014, Genetics, [https://doi.org/10.1534/genetics.114.164350](https://doi.org/10.1534/genetics.114.164350)。`demo/s2/toy.2.meanQ` 是仓库里的一份小文件。
+
+```bash
+python3 qbar.py \
+  --q demo/s2/toy.2.meanQ \
+  --ind demo/s2/toy.ind \
+  --q-format meanq \
+  --outdir out/faststructure
+```
+
+NGSadmix 每个个体写一行祖先比例，行末有一个空格。Skotte, Korneliussen, and Albrechtsen 2013, Genetics, [https://doi.org/10.1534/genetics.113.154138](https://doi.org/10.1534/genetics.113.154138)。本仓库没有现成的 `.qopt` 文件。下面的 `cohort.3.qopt` 是你自己提供的路径。
+
+```bash
+python3 qbar.py \
+  --q cohort.3.qopt \
+  --ids ids.txt \
+  --q-format qopt \
+  --outdir out/ngsadmix
+```
+
+`--q-format chromopainter` 读取 ChromoPainter 的 `.chunklengths.out` 或 `.chunkcounts.out`（Lawson, Hellenthal, Myers, and Falush 2012, PLoS Genetics 8:e1002453, [https://doi.org/10.1371/journal.pgen.1002453](https://doi.org/10.1371/journal.pgen.1002453)）。每一行会归一化到和为 1。这份归一化后的拷贝矩阵不是 ADMIXTURE 的祖先比例。不给 `--fam`、`--ids` 或 `--ind` 时，受体 id 就是样本 id。`--donor-groups` 可选，用 TSV 或 CSV 把供体列加总成供体群体。`--donor-col` 和 `--donor-group-col` 指定其中的列名。`--drop-self` 在加总之前，把受体 id 与原始供体名相同的格子写成 0。K 是供体列数。同一次绘图的 `.chunklengths.out` 和 `.chunkcounts.out` 供体列数相同，会被拒绝。供体列数不是连续整数时（例如 4 和 8），这不是 ADMIXTURE 的 K 序列：加上 `--no-align`，按供体文件的顺序画。对齐之后，`chromopainter_donors.tsv` 和圆形图图例用的是画出的列顺序。
+
+```bash
+python3 qbar.py \
+  --q paint.chunklengths.out \
+  --q-format chromopainter \
+  --donor-groups donors.tsv \
+  --drop-self \
+  --order-mode global-hclust --dendrogram top \
+  --circular \
+  --outdir out/chromopainter
+```
+
+```bash
+python3 qbar.py \
+  --q donors4.chunklengths.out donors8.chunklengths.out \
+  --q-format chromopainter \
+  --no-align \
+  --outdir out/chromopainter-noalign
+```
+
+`--circular` 写出 `circular.png`。`--vector both` 还会写出 `circular.svg` 和 `circular.pdf`。圆形图的做法与 AncestryPainter 相同：每个 K 一圈，一个群体可以画在圆心（Feng, Lu, and Xu 2018, Genomics, Proteomics & Bioinformatics 16:382-385, [https://doi.org/10.1016/j.gpb.2018.05.002](https://doi.org/10.1016/j.gpb.2018.05.002)）。`--circular-core-group` 指定一个样本组。没有树状图时它画在圆心；有树状图时标在外圈。`--circular-start-angle` 默认 90，也就是 12 点方向。固定的 22 度开口以这个角度为中心，用来放 K 标签。`--circular-gap` 默认 1.5，单位是度，是样本组扇区之间的间隔，不是那 22 度的标签开口。浏览器页面不画这张图。不分组的队列可以用 `--order-mode global-hclust --dendrogram top --circular`，把样本树画在圆环中间。

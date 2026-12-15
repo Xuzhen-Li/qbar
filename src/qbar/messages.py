@@ -31,6 +31,38 @@ _CATALOG = {
         "en": "Matrix layout to read",
         "zh": "指定读取的矩阵排版",
     },
+    "help_donor_groups": {
+        "en": "TSV or CSV mapping ChromoPainter donor columns to donor groups. Used only with --q-format chromopainter. Every donor column must be listed.",
+        "zh": "把 ChromoPainter 供体列映射到供体组的 TSV 或 CSV。只在 --q-format chromopainter 时使用。每一列供体都必须列出。",
+    },
+    "help_donor_col": {
+        "en": "Donor-name column in --donor-groups. The default accepts donor, donor_id, or id.",
+        "zh": "--donor-groups 里的供体名列。默认接受 donor、donor_id 或 id。",
+    },
+    "help_donor_group_col": {
+        "en": "Donor-group column in --donor-groups. The default accepts group, pop, or population.",
+        "zh": "--donor-groups 里的供体组列。默认接受 group、pop 或 population。",
+    },
+    "help_drop_self": {
+        "en": "With --q-format chromopainter, set a cell to 0 when the recipient id equals the donor name, before grouping and row normalization.",
+        "zh": "使用 --q-format chromopainter 时，受体 id 与供体名相同的格子在分组和行归一化之前写成 0。",
+    },
+    "help_circular": {
+        "en": "Also write a concentric circular ancestry figure. One ring per K. --vector off still writes circular.png. pdf, svg, and both also write those vector files.",
+        "zh": "另写同心圆祖先成分图。每个 K 一圈。--vector off 仍写 circular.png。pdf、svg 和 both 另写对应的矢量文件。",
+    },
+    "help_circular_core_group": {
+        "en": "Group drawn at the centre of --circular when no dendrogram is drawn, or marked on the rim when a dendrogram is drawn. It must be one of the sample groups.",
+        "zh": "没有树状图时画在 --circular 圆心的组；有树状图时标在外圈。必须是样本组之一。",
+    },
+    "help_circular_start_angle": {
+        "en": "Degrees for the --circular label opening. 90 is 12 o'clock. The default is 90.",
+        "zh": "--circular 标签开口的角度。90 是 12 点方向。默认 90。",
+    },
+    "help_circular_gap": {
+        "en": "Degrees of empty arc between --circular group sectors. The default is 1.5. A negative value is refused.",
+        "zh": "--circular 组扇区之间的空白角度。默认 1.5。负数会拒绝。",
+    },
     "help_fam": {
         "en": "PLINK .fam, IID in column 2, row order matches Q",
         "zh": "PLINK .fam，IID 在第 2 列，行序与 Q 相同",
@@ -100,8 +132,8 @@ _CATALOG = {
         "zh": "all=掩码内所有人参与对齐，greedy、hungarian、pong、jaccard、clumpp-full、clumpp-greedy、clumpp-largek、clumppling-ilp 用同一批人。Pearson 只用于 greedy 和 hungarian。core=只留相邻两个 K 的 qmax 都严格大于 --qmax 的人；某一组没有人超过时，留下该组在较低 K 上最纯的一个人",
     },
     "help_align_method": {
-        "en": "greedy takes the unused column with the highest Pearson value, one old column at a time (default). hungarian is the one-to-one match with the largest sum of Pearson values. pong allows one column from the previous K to split into two (Behr 2016); column 3 of align.tsv is the pong similarity and an extra split_parent column is written. jaccard matches one-to-one on sets of people; see --jaccard-set. clumpp-full pads the previous Q with one zero column and searches every permutation of the next Q to maximize G', keeping the lexicographically smallest permutation on a tie, and stops when K+1 is above 8. clumpp-greedy returns the same permutation as clumpp-full on one K to K+1 pair; the published Greedy differs only with more than two runs at one K. clumpp-largek pads the previous Q with one zero column and repeatedly locks the highest remaining column pair by column G', breaking ties by the smaller new-column index and then the smaller old-column index. clumppling-ilp assigns each column of the next Q to one column of the previous Q, requires every previous column to receive at least one, minimizes that squared-difference cost, and places the extra column last.",
-        "zh": "greedy=按列顺序逐列取 Pearson 最高的未用列（默认）。hungarian=Pearson 总和最大的一一匹配。pong=允许上一 K 的一列拆成两列（Behr 2016），align.tsv 第三列为 pong 相似度并多一列 split_parent。jaccard=按人的集合算 Jaccard 后一一匹配，见 --jaccard-set。clumpp-full 在上一份 Q 右侧补一列 0，枚举下一份 Q 的全部列排列使 G' 最大，并列时取字典序最小的排列，并且在 K+1 大于 8 时停止。clumpp-greedy 在单个 K 到 K+1 的一对矩阵上与 clumpp-full 返回同一排列，已发表的 Greedy 只在同一个 K 有多于两次运行时才不同。clumpp-largek 同样补一列 0，按列 G' 反复锁定尚未使用的最高列对，分数相同则先取较小的新列号，再取较小的旧列号。clumppling-ilp 把下一份 Q 的每一列分给上一份 Q 的一列，要求每一旧列至少分到一列，并最小化列差的平方代价，多出来的那一列放在最后。",
+        "en": "greedy takes the unused column with the highest Pearson value, one old column at a time (default). hungarian is the one-to-one match with the largest sum of Pearson values. pong allows one column from the previous K to split into two (Behr 2016); column 3 of align.tsv is the pong similarity and an extra split_parent column is written. jaccard matches one-to-one on sets of people; see --jaccard-set. clumpp-full pads the previous Q with one zero column and searches every permutation of the next Q to maximize G', keeping the lexicographically smallest permutation on a tie, and stops when K+1 is above 8. clumpp-greedy returns the same permutation as clumpp-full on one K to K+1 pair; the published Greedy differs only with more than two runs at one K. clumpp-largek pads the previous Q with one zero column and repeatedly locks the highest remaining column pair by column G', breaking ties by the smaller new-column index and then the smaller old-column index. clumppling-ilp assigns each column of the next Q to one column of the previous Q, requires every previous column to receive at least one, minimizes that squared-difference cost, and places the extra column last. clumpp-full, clumpp-greedy, and clumpp-largek match within-K replicates by Pearson even though their cross-K scores use G'.",
+        "zh": "greedy=按列顺序逐列取 Pearson 最高的未用列（默认）。hungarian=Pearson 总和最大的一一匹配。pong=允许上一 K 的一列拆成两列（Behr 2016），align.tsv 第三列为 pong 相似度并多一列 split_parent。jaccard=按人的集合算 Jaccard 后一一匹配，见 --jaccard-set。clumpp-full 在上一份 Q 右侧补一列 0，枚举下一份 Q 的全部列排列使 G' 最大，并列时取字典序最小的排列，并且在 K+1 大于 8 时停止。clumpp-greedy 在单个 K 到 K+1 的一对矩阵上与 clumpp-full 返回同一排列，已发表的 Greedy 只在同一个 K 有多于两次运行时才不同。clumpp-largek 同样补一列 0，按列 G' 反复锁定尚未使用的最高列对，分数相同则先取较小的新列号，再取较小的旧列号。clumppling-ilp 把下一份 Q 的每一列分给上一份 Q 的一列，要求每一旧列至少分到一列，并最小化列差的平方代价，多出来的那一列放在最后。clumpp-full、clumpp-greedy 和 clumpp-largek 在同一个 K 的重复之间用 Pearson 匹配，跨 K 的分数用的是 G'。",
     },
     "help_jaccard_set": {
         "en": "Set used by jaccard. dominant: this column is the person's highest column. threshold: this person's value in the column is >= --jaccard-cut. Default dominant",
@@ -426,6 +458,50 @@ _CATALOG = {
     "q_format": {
         "en": "Q format must be admixture, meanq, or qopt, got %(format)s",
         "zh": "Q 格式只能是 admixture、meanq、qopt，收到 %(format)s",
+    },
+    "chromopainter_replicates": {
+        "en": "--q-format chromopainter cannot be combined with --replicates.",
+        "zh": "--q-format chromopainter 不能和 --replicates 一起用。",
+    },
+    "chromopainter_flags": {
+        "en": "--donor-groups, --donor-col, --donor-group-col, and --drop-self require --q-format chromopainter.",
+        "zh": "--donor-groups、--donor-col、--donor-group-col 和 --drop-self 需要 --q-format chromopainter。",
+    },
+    "chromopainter_directory": {
+        "en": "--q-format chromopainter reads files, not a directory: %(path)s",
+        "zh": "--q-format chromopainter 读取文件，不读取目录：%(path)s",
+    },
+    "chromopainter_no_match": {
+        "en": "No ChromoPainter file matched %(item)s",
+        "zh": "没有 ChromoPainter 文件匹配 %(item)s",
+    },
+    "chromopainter_no_files": {
+        "en": "No ChromoPainter files were given.",
+        "zh": "没有给出 ChromoPainter 文件。",
+    },
+    "chromopainter_id_mismatch": {
+        "en": "Sample ids do not match ChromoPainter recipients in order: %(detail)s",
+        "zh": "样本 id 与 ChromoPainter 受体的顺序不一致：%(detail)s",
+    },
+    "chromopainter_k_gap": {
+        "en": "ChromoPainter alignment expects consecutive donor counts k, k+1. These files have donor counts %(low)s and %(high)s. Pass --no-align to plot the files in donor-file order.",
+        "zh": "ChromoPainter 对齐要求供体列数是连续的 k、k+1。这些文件的供体列数是 %(low)s 和 %(high)s。加上 --no-align 可以按供体文件的顺序画图。",
+    },
+    "output_exists_untouched": {
+        "en": "Output already exists: %(paths)s. No file was written.",
+        "zh": "输出已经存在：%(paths)s。没有写入任何文件。",
+    },
+    "circular_core_needs_flag": {
+        "en": "--circular-core-group requires --circular.",
+        "zh": "--circular-core-group 需要 --circular。",
+    },
+    "circular_angle": {
+        "en": "--circular-start-angle must be finite and --circular-gap must be finite and >= 0.",
+        "zh": "--circular-start-angle 必须是有限数，--circular-gap 必须是有限数且 >= 0。",
+    },
+    "circular_angle_needs_flag": {
+        "en": "--circular-start-angle and --circular-gap require --circular.",
+        "zh": "--circular-start-angle 和 --circular-gap 需要 --circular。",
     },
     "color_hex": {
         "en": "A color must be written as #rrggbb, got %(text)s",

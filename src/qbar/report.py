@@ -336,8 +336,10 @@ _COMPARE_COLS = (
     "K_to", "column", "method", "matched_from", "similarity", "agrees_with_default",
 )
 
+# hungarian is pure Python. It is not in this map, so a missing scipy
+# import does not skip it. pong and jaccard need linear_sum_assignment.
+# clumppling-ilp needs milp.
 _SCIPY_SYMBOL = {
-    "hungarian": "linear_sum_assignment",
     "pong": "linear_sum_assignment",
     "jaccard": "linear_sum_assignment",
     "clumppling-ilp": "milp",

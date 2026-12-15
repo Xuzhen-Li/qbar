@@ -242,8 +242,12 @@ def build_parser(language="en"):
         epilog=say("epilog"),
     )
     p.add_argument("--q", nargs="+", required=True, help=say("help_q"))
-    p.add_argument("--q-format", choices=("admixture", "meanq", "qopt"), default="admixture",
-                   help=say("help_q_format"))
+    p.add_argument("--q-format", choices=("admixture", "meanq", "qopt", "chromopainter"),
+                   default="admixture", help=say("help_q_format"))
+    p.add_argument("--donor-groups", default=None, help=say("help_donor_groups"))
+    p.add_argument("--donor-col", default=None, help=say("help_donor_col"))
+    p.add_argument("--donor-group-col", default=None, help=say("help_donor_group_col"))
+    p.add_argument("--drop-self", action="store_true", help=say("help_drop_self"))
     p.add_argument("--fam", help=say("help_fam"))
     p.add_argument("--ids", help=say("help_ids"))
     p.add_argument("--ind", help=say("help_ind"))
@@ -306,6 +310,11 @@ def build_parser(language="en"):
                    help=say("help_color_lock"))
     p.add_argument("--greyscale-preview", action="store_true",
                    help=say("help_greyscale_preview"))
+    p.add_argument("--circular", action="store_true", help=say("help_circular"))
+    p.add_argument("--circular-core-group", default=None, help=say("help_circular_core_group"))
+    p.add_argument("--circular-start-angle", type=float, default=90.0,
+                   help=say("help_circular_start_angle"))
+    p.add_argument("--circular-gap", type=float, default=1.5, help=say("help_circular_gap"))
     p.add_argument("--vector", choices=("off", "pdf", "svg", "both"), default="off",
                    help=say("help_vector"))
     p.add_argument("--html", action="store_true", help=say("help_html"))
@@ -475,6 +484,23 @@ def _state_align_override(args, coerced, explicit, language):
     return override
 
 
+def _mark_circular_color_source(args, explicit, coerced=None):
+    """Record whether the circular figure must keep the bar colours.
+
+    The default ``--palette science`` is the bar palette. A circular
+    figure uses the Wong palette unless this run set ``--palette``,
+    ``--color``, ``--color-file``, a config value for one of those, or
+    ``--state``. Setting the flag to the default value still counts.
+    """
+    coerced = coerced or {}
+    args._circular_colors_explicit = bool(
+        "palette" in explicit or "palette" in coerced
+        or "color" in explicit or "color" in coerced
+        or "color_file" in explicit or "color_file" in coerced
+        or getattr(args, "state", None)
+    )
+
+
 def main(argv=None):
     language = _language_from_argv(argv)
     passed = list(sys.argv[1:] if argv is None else argv)
@@ -485,6 +511,7 @@ def main(argv=None):
     explicit = {key for key in vars(seen) if key != "help"}
     if "config" not in explicit:
         args = build_parser(language).parse_args(argv)
+        _mark_circular_color_source(args, explicit)
         run(args, argv)
         return 0
     from .config import apply_file_defaults, load_config, resolved_text, write_resolved_text
@@ -497,6 +524,7 @@ def main(argv=None):
     if replaced:
         override = dict(override or {})
         override.update(replaced)
+    _mark_circular_color_source(args, explicit, coerced)
     text = resolved_text(
         args, build_parser(language), seen.config, explicit, coerced, override,
         language,

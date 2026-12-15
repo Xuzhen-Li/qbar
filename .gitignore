@@ -1,8 +1,11 @@
 __pycache__/
 *.pyc
 demo/out/
+bench/results/
 .DS_Store
 web/dist/
 node_modules/
 web/tests/test-results/
 web/tests/playwright-report/
+paper/_private/
+.venv-audit/

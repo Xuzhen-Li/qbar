@@ -397,6 +397,106 @@ def _attach_permutation(rows, aligned, q_by_k, meta, method, n_perm, seed, null,
         row.update(item)
 
 
+def _chromopainter_files(items, language):
+    """Expand ChromoPainter paths. A directory is refused."""
+    import glob
+    files = []
+    for item in items:
+        if os.path.isdir(item):
+            raise SystemExit(_msg("chromopainter_directory", language, path=item))
+        hits = sorted(glob.glob(item))
+        if not hits:
+            if any(ch in item for ch in "*?["):
+                raise SystemExit(_msg("chromopainter_no_match", language, item=item))
+            hits = [item]
+        files.extend(hits)
+    uniq = []
+    seen = set()
+    for path in files:
+        if path not in seen:
+            seen.add(path)
+            uniq.append(path)
+    if not uniq:
+        raise SystemExit(_msg("chromopainter_no_files", language))
+    return uniq
+
+
+def _id_mismatch_detail(got, expected):
+    if len(got) != len(expected):
+        return "length %d vs %d" % (len(got), len(expected))
+    for index, pair in enumerate(zip(got, expected)):
+        if pair[0] != pair[1]:
+            return "row %d is %s, recipient is %s" % (index + 1, pair[0], pair[1])
+    return "length %d" % len(got)
+
+
+def _circular_number_set(value, default):
+    """True when a circular number was set to something other than its default."""
+    if value is None:
+        return False
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return True
+    if not np.isfinite(number):
+        return True
+    return abs(number - float(default)) > 1e-9
+
+
+def _circular_color_choice_explicit(args, argv):
+    """True when the circular figure should use the bar colours.
+
+    ``main`` sets ``args._circular_colors_explicit`` from the command
+    line and the config file, so ``--palette science`` is explicit and
+    a config ``palette: science`` is explicit. A direct ``run`` call
+    falls back to ``argv`` and to a palette other than the default.
+    """
+    marked = getattr(args, "_circular_colors_explicit", None)
+    if marked is not None:
+        return bool(marked)
+    tokens = list(sys.argv[1:] if argv is None else argv)
+    for token in tokens:
+        if token == "--":
+            break
+        if token in ("--palette", "--color", "--color-file"):
+            return True
+        if token.startswith(("--palette=", "--color=", "--color-file=")):
+            return True
+    if getattr(args, "palette", "science") not in (None, "science"):
+        return True
+    if getattr(args, "color", None) or getattr(args, "color_file", None):
+        return True
+    if getattr(args, "state", None):
+        return True
+    return False
+
+
+def _circular_outputs(outdir, vector_mode):
+    """Files ``write_circular_files`` would create for this vector mode."""
+    planned = [os.path.join(outdir, "circular.png")]
+    if vector_mode in ("svg", "both"):
+        planned.append(os.path.join(outdir, "circular.svg"))
+    if vector_mode in ("pdf", "both"):
+        planned.append(os.path.join(outdir, "circular.pdf"))
+    return planned
+
+
+def _pdf_label_ascii(text):
+    for ch in str(text):
+        code = ord(ch)
+        if code < 32 or code > 126:
+            return False
+    return True
+
+
+def _apply_donor_perm(donors_by_k, perm):
+    """Reorder donor names into the column order ``perm`` draws."""
+    for k in sorted(perm):
+        order = [int(i) for i in perm[k]]
+        names = donors_by_k[k]
+        donors_by_k[k] = [names[i] for i in order]
+
+
 def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
     """Run one plot from a parsed command line.
 
@@ -415,8 +515,12 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
     when ``argv`` is ``None``.
 
     ``args.q_format`` selects the matrix layout: ``admixture``, ``meanq``,
-    or ``qopt``. ``args.ind`` is an optional EIGENSTRAT .ind path. At most
-    one of fam, ids, and ind is set. ``args.language`` is ``en`` or ``zh``.
+    ``qopt``, or ``chromopainter``. The first three keep the previous
+    readers and the previous duplicate-K error. ``chromopainter`` reads
+    chunk-length or chunk-count tables. With no fam, ids, or ind file,
+    the recipient ids are the sample ids. ``args.ind`` is an optional
+    EIGENSTRAT .ind path. At most one of fam, ids, and ind is set.
+    ``args.language`` is ``en`` or ``zh``.
     Help, errors, and warnings use ``en`` unless it is ``zh``.
 
     When ``args.logs`` is set, ADMIXTURE stdout is parsed and
@@ -533,7 +637,12 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
     stay uncapped unless a byte value is set. ``0`` means no cap. A refusal
     writes no output file.
 
-    ``args.palette`` chooses bar colours. The default ``science`` is eight
+    ``args.palette`` chooses bar colours. A circular figure uses the Wong
+    palette from ``circular_palette`` when ``--circular`` is set and the
+    run did not pass ``--palette``, ``--color``, ``--color-file``, a
+    config value for one of those, or ``--state``. An explicit palette
+    or colour choice, including ``--palette science``, is shared with
+    the bars. The default ``science`` is eight
     hex values sampled from Fig. 1D of Dong et al. 2023, Science 379:892,
     DOI 10.1126/science.add8655, then classic colours that are not already
     used, then ``hsv_hex``. ``classic`` is the previous 20 colours and
@@ -706,29 +815,66 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
         log_rows = []
         for log_path in log_paths:
             log_rows.extend(parse_admixture_log(log_path, language=language))
-    files = collect_q(args.q, format=args.q_format, language=language)
-    loaded = None
-    if replicates_on:
-        loaded = []
-        for path in files:
-            matrix = read_q(path, format=args.q_format, language=language)
-            k_value = k_of(path, matrix, format=args.q_format, language=language)
-            loaded.append((path, matrix, k_value))
-    else:
-        q_by_k, src = load_q_set(files, format=args.q_format, language=language)
-    iids = load_ids(args.fam, args.ids, ind=args.ind, language=language)
-    if replicates_on:
-        for _path, matrix, k_value in loaded:
-            check_shapes({k_value: matrix}, len(iids), language=language)
-        q_by_k, src_paths, replicate_reports = assemble_replicates(
-            loaded, args.align_method, mode_sim_cut, seed=0,
-            jaccard_set=args.jaccard_set, jaccard_cut=args.jaccard_cut,
-            language=language,
+    donors_by_k = None
+    if getattr(args, "q_format", "admixture") == "chromopainter":
+        if replicates_on:
+            raise SystemExit(_msg("chromopainter_replicates", language))
+        files = _chromopainter_files(args.q, language)
+        from .chromopainter import load_chromopainter_set
+        painter = load_chromopainter_set(
+            files,
+            donor_groups=getattr(args, "donor_groups", None),
+            donor_col=getattr(args, "donor_col", None),
+            group_col=getattr(args, "donor_group_col", None),
+            drop_self=bool(getattr(args, "drop_self", False)),
         )
-    else:
-        check_shapes(q_by_k, len(iids), language=language)
-        src_paths = {k_value: [src[k_value]] for k_value in src}
+        q_by_k = painter.q_by_k
+        src_paths = {
+            k_value: [os.fspath(painter.src_by_k[k_value])] for k_value in painter.src_by_k
+        }
         replicate_reports = {}
+        donors_by_k = painter.donors_by_k
+        if not args.fam and not args.ids and not getattr(args, "ind", None):
+            iids = list(painter.recipient_ids)
+        else:
+            iids = load_ids(args.fam, args.ids, ind=args.ind, language=language)
+            if iids != list(painter.recipient_ids):
+                raise SystemExit(_msg(
+                    "chromopainter_id_mismatch", language,
+                    detail=_id_mismatch_detail(iids, list(painter.recipient_ids)),
+                ))
+        check_shapes(q_by_k, len(iids), language=language)
+    else:
+        if (
+            getattr(args, "donor_groups", None)
+            or getattr(args, "donor_col", None)
+            or getattr(args, "donor_group_col", None)
+            or bool(getattr(args, "drop_self", False))
+        ):
+            raise SystemExit(_msg("chromopainter_flags", language))
+        files = collect_q(args.q, format=args.q_format, language=language)
+        loaded = None
+        if replicates_on:
+            loaded = []
+            for path in files:
+                matrix = read_q(path, format=args.q_format, language=language)
+                k_value = k_of(path, matrix, format=args.q_format, language=language)
+                loaded.append((path, matrix, k_value))
+        else:
+            q_by_k, src = load_q_set(files, format=args.q_format, language=language)
+        iids = load_ids(args.fam, args.ids, ind=args.ind, language=language)
+        if replicates_on:
+            for _path, matrix, k_value in loaded:
+                check_shapes({k_value: matrix}, len(iids), language=language)
+            q_by_k, src_paths, replicate_reports = assemble_replicates(
+                loaded, args.align_method, mode_sim_cut, seed=0,
+                jaccard_set=args.jaccard_set, jaccard_cut=args.jaccard_cut,
+                language=language,
+            )
+        else:
+            check_shapes(q_by_k, len(iids), language=language)
+            src_paths = {k_value: [src[k_value]] for k_value in src}
+            replicate_reports = {}
     groups = load_groups(args.groups, iids, args.id_col, args.group_col, args.rest_name, language=language)
     if state_obj is not None:
         from .state import check_state_inputs, command_inputs
@@ -752,11 +898,20 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
     if flow_mode == "sankey" and args.align is False:
         check_consecutive_k(q_by_k, language=language)
         raise SystemExit(_msg("flow_needs_align", language))
+    if donors_by_k is not None and do_align and len(q_by_k) > 1:
+        painter_ks = sorted(q_by_k)
+        for left, right in zip(painter_ks, painter_ks[1:]):
+            if right != left + 1:
+                raise SystemExit(_msg(
+                    "chromopainter_k_gap", language, low=left, high=right,
+                ))
     aligned, perm, meta = align_qs(
         q_by_k, groups, args.anchor_group.strip(), args.align_mode,
         align_groups, args.qmax, do_align, args.align_method,
         args.jaccard_set, args.jaccard_cut, language=language,
     )
+    if donors_by_k is not None:
+        _apply_donor_perm(donors_by_k, perm)
     if flow_mode == "sankey":
         check_consecutive_k(aligned, language=language)
     ks = sorted(aligned)
@@ -779,6 +934,24 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
     polygon_k = ks[-1] if polygon_k_arg is None else int(polygon_k_arg)
     if polygon_mode == "simplex" and polygon_k == 1:
         raise SystemExit(_msg("polygon_k1", language))
+    circular = bool(getattr(args, "circular", False))
+    core_group = getattr(args, "circular_core_group", None)
+    if isinstance(core_group, str):
+        core_group = core_group.strip() or None
+    if core_group and not circular:
+        raise SystemExit(_msg("circular_core_needs_flag", language))
+    start_angle = getattr(args, "circular_start_angle", 90.0)
+    gap_deg = getattr(args, "circular_gap", 1.5)
+    if circular:
+        try:
+            start_angle = float(start_angle)
+            gap_deg = float(gap_deg)
+        except (TypeError, ValueError):
+            raise SystemExit(_msg("circular_angle", language)) from None
+        if not np.isfinite(start_angle) or not np.isfinite(gap_deg) or gap_deg < 0:
+            raise SystemExit(_msg("circular_angle", language))
+    elif _circular_number_set(start_angle, 90.0) or _circular_number_set(gap_deg, 1.5):
+        raise SystemExit(_msg("circular_angle_needs_flag", language))
     if args.order_file and blocks:
         print(_msg("order_file_ignores_blocks", language), file=sys.stderr)
     if order_mode != "within" and blocks:
@@ -859,6 +1032,10 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
         )
         if color_lock == "on" and len(locked) < k:
             locked.extend(hexes[k][len(locked):])
+    circular_hexes = hexes
+    if circular and not _circular_color_choice_explicit(args, argv):
+        from .plot_circular import circular_palette
+        circular_hexes = {int(k): circular_palette(int(k)) for k in ks}
     state_names = None
     kept_swaps = {k: list(range(int(k))) for k in ks}
     kept_flag = False
@@ -993,6 +1170,58 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
         )
     if export_kinds:
         check_export_labels(export_kinds, iids, groups, order, language=language)
+    blocked = []
+    if donors_by_k is not None:
+        blocked.append(os.path.join(args.outdir, "chromopainter_donors.tsv"))
+    if circular:
+        blocked.extend(_circular_outputs(args.outdir, vector_mode))
+    found = [path for path in blocked if os.path.lexists(path)]
+    if found:
+        raise SystemExit(_msg(
+            "output_exists_untouched", language, paths=", ".join(found),
+        ))
+    if circular and vector_mode in ("pdf", "both"):
+        labels = []
+        if getattr(args, "title", None):
+            labels.append(args.title)
+        if core_group:
+            labels.append(core_group)
+        if donors_by_k is not None:
+            for k in ks:
+                labels.extend(str(name) for name in donors_by_k[k])
+        distinct = []
+        for name in groups:
+            if name not in distinct:
+                distinct.append(name)
+        if len(distinct) > 1:
+            labels.extend(distinct)
+        for label in labels:
+            if label and not _pdf_label_ascii(label):
+                raise SystemExit(_msg("vector_pdf_ascii", language, label=label))
+    if circular and vector_mode not in ("off", None):
+        from .plot_circular import CIRCULAR_VECTOR_CAP, guard_circular_vector_run
+        shown_circ = [int(i) for i in order]
+        plot_groups = [groups[i] for i in shown_circ]
+        group_order_names = []
+        for span in spans:
+            if span["name"] not in group_order_names:
+                group_order_names.append(span["name"])
+        guard_circular_vector_run(
+            ks,
+            {k: aligned[k][shown_circ] for k in ks},
+            vector_mode,
+            cap=CIRCULAR_VECTOR_CAP,
+            groups=plot_groups,
+            group_order=group_order_names,
+            colors_by_k=circular_hexes,
+            width=args.width,
+            gap_deg=gap_deg,
+            start_angle_deg=start_angle,
+            column_labels_by_k=donors_by_k,
+            title=args.title or None,
+            core_group=core_group,
+            dendrogram=dendro_spec,
+        )
     os.makedirs(args.outdir, exist_ok=True)
     linkage_paths = []
     for _name, _z in arranged["matrices"]:
@@ -1015,6 +1244,45 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
         poly_png, poly_tsv = write_polygon_files(args.outdir, poly_image, poly_geometry)
         print(poly_png)
         print(poly_tsv)
+    circular_written = []
+    donor_tsv = None
+    if donors_by_k is not None:
+        from .chromopainter import write_chromopainter_donors
+        donor_tsv = os.fspath(write_chromopainter_donors(args.outdir, donors_by_k))
+        print(donor_tsv)
+    if circular:
+        from .plot_circular import write_circular_files
+        shown = [int(i) for i in order]
+        plot_groups = [groups[i] for i in shown]
+        group_order_names = []
+        for span in spans:
+            if span["name"] not in group_order_names:
+                group_order_names.append(span["name"])
+        try:
+            circular_written = [
+                os.fspath(path) for path in write_circular_files(
+                    args.outdir,
+                    ks=ks,
+                    aligned={k: aligned[k][shown] for k in ks},
+                    colors_by_k=circular_hexes,
+                    groups=plot_groups,
+                    group_order=group_order_names,
+                    dendrogram=dendro_spec,
+                    core_group=core_group,
+                    column_labels_by_k=donors_by_k,
+                    vector=vector_mode,
+                    width=args.width,
+                    start_angle_deg=start_angle,
+                    gap_deg=gap_deg,
+                    title=args.title or None,
+                )
+            ]
+        except FileExistsError as exc:
+            raise SystemExit(str(exc)) from None
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from None
+        for path in circular_written:
+            print(path)
     grey_path = None
     html_path = None
     editor_path = None
@@ -1027,6 +1295,14 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
         )
         print(out)
         grey_src = out
+        if circular:
+            panel = os.path.join(args.outdir, "panel.png")
+            render(
+                panel, rows, spans, args.width, bar_h, args.title,
+                language=language, dendrogram=dendro_spec, vector=vector_mode, rect_cap=vector_cap,
+            )
+            print(panel)
+            grey_src = panel
     else:
         for row in rows:
             one = os.path.join(args.outdir, "bar_K%d.png" % row["k"])
@@ -1315,6 +1591,12 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
         paths.append(os.path.splitext(_bar)[0] + ".pdf")
         if vector_mode in ("svg", "both"):
             paths.append(os.path.splitext(_bar)[0] + ".svg")
+        if circular:
+            _panel = os.path.join(args.outdir, "panel.png")
+            paths.append(_panel)
+            paths.append(os.path.splitext(_panel)[0] + ".pdf")
+            if vector_mode in ("svg", "both"):
+                paths.append(os.path.splitext(_panel)[0] + ".svg")
     else:
         for _row in rows:
             _bar = os.path.join(args.outdir, "bar_K%d.png" % _row["k"])
@@ -1335,6 +1617,9 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
     if poly_image is not None:
         paths.append(os.path.join(args.outdir, "polygon_K%d.png" % polygon_k))
         paths.append(os.path.join(args.outdir, "polygon_K%d.tsv" % polygon_k))
+    if donor_tsv is not None:
+        paths.append(donor_tsv)
+    paths.extend(circular_written)
     if html_path is not None:
         paths.append(html_path)
     if editor_path is not None:

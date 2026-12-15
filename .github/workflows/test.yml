@@ -18,7 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        python-version: ["3.9", "3.14", "3.15"]
+        python-version: ["3.9", "3.12", "3.13"]
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -31,13 +31,13 @@ jobs:
       - name: Install qbar
         run: |
           python -m pip install --upgrade pip
-          python -m pip install .
+          python -m pip install '.[config]'
 
       - name: Test the checkout import
         env:
           PYTHONHASHSEED: "0"
           PYTHONDONTWRITEBYTECODE: "1"
-        run: python -m unittest -v test_qbar.py
+        run: python -m unittest -v test_qbar.py test_chromopainter.py test_circular.py
 
       - name: Test the installed package
         working-directory: ${{ runner.temp }}
@@ -45,7 +45,11 @@ jobs:
           QBAR_TEST_INSTALLED: "1"
           PYTHONHASHSEED: "0"
           PYTHONDONTWRITEBYTECODE: "1"
-        run: python ${{ github.workspace }}/test_qbar.py
+        run: |
+          python ${{ github.workspace }}/test_qbar.py
+          python -m unittest -v \
+            ${{ github.workspace }}/test_chromopainter.py \
+            ${{ github.workspace }}/test_circular.py
 
       - name: Smoke test the installed qbar command
         run: |
