@@ -17,8 +17,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python-version: ["3.9", "3.12", "3.13"]
+        # ubuntu-latest is Ubuntu 26.04 and has no Python 3.9 build.
+        # The 3.9 job stays on ubuntu-24.04. requires-python remains >=3.9.
+        include:
+          - os: ubuntu-24.04
+            python-version: "3.9"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: ubuntu-latest
+            python-version: "3.13"
+          - os: macos-latest
+            python-version: "3.9"
+          - os: macos-latest
+            python-version: "3.12"
+          - os: macos-latest
+            python-version: "3.13"
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -45,11 +58,15 @@ jobs:
           QBAR_TEST_INSTALLED: "1"
           PYTHONHASHSEED: "0"
           PYTHONDONTWRITEBYTECODE: "1"
+        # Run each file as a script. From this directory, Python 3.12
+        # treats an absolute path passed to `python -m unittest` as a
+        # module name and cannot import it. Each file drops the checkout
+        # from sys.path when QBAR_TEST_INSTALLED is 1, so qbar comes
+        # from site-packages.
         run: |
           python ${{ github.workspace }}/test_qbar.py
-          python -m unittest -v \
-            ${{ github.workspace }}/test_chromopainter.py \
-            ${{ github.workspace }}/test_circular.py
+          python ${{ github.workspace }}/test_chromopainter.py
+          python ${{ github.workspace }}/test_circular.py
 
       - name: Smoke test the installed qbar command
         run: |

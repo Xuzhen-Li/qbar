@@ -12,6 +12,16 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+# A script run puts this file's directory on sys.path, so import qbar loads
+# the checkout launcher. Installed mode removes that directory first.
+if os.environ.get("QBAR_TEST_INSTALLED") == "1":
+    _checkout = os.path.dirname(os.path.abspath(__file__))
+    sys.path[:] = [
+        entry for entry in sys.path
+        if os.path.abspath(entry or os.getcwd()) != _checkout
+    ]
+    del _checkout
+
 from qbar.plot_circular import (
     CIRCULAR_PALETTE,
     circular_label_px,

@@ -7,6 +7,12 @@ From the checkout:
 
 The checkout's ``qbar.py`` launcher would otherwise shadow the package, so
 this file puts ``src`` first on ``sys.path``.
+
+Set ``QBAR_TEST_INSTALLED=1`` to import the installed package instead. The
+checkout directory is removed from ``sys.path`` first. Run the file as a
+script from another directory:
+
+    QBAR_TEST_INSTALLED=1 python /path/to/test_chromopainter.py
 """
 from __future__ import annotations
 
@@ -17,8 +23,14 @@ import unittest
 
 import numpy as np
 
-_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
-sys.path.insert(0, _SRC)
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if os.environ.get("QBAR_TEST_INSTALLED") == "1":
+    sys.path[:] = [
+        entry for entry in sys.path
+        if os.path.abspath(entry or os.getcwd()) != _HERE
+    ]
+else:
+    sys.path.insert(0, os.path.join(_HERE, "src"))
 
 from qbar.chromopainter import (  # noqa: E402
     load_chromopainter_matrix,
