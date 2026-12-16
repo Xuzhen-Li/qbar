@@ -18,7 +18,7 @@ from dataclasses import asdict, dataclass, is_dataclass
 
 import numpy as np
 
-from .align import align_qs
+from .align import _refuse_clumpp_ladder, align_qs
 from .exports import check_export_labels, parse_export, write_exports
 from .bootstrap import bootstrap_support, write_match_support
 from .permtest import permutation_columns
@@ -905,6 +905,10 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
                 raise SystemExit(_msg(
                     "chromopainter_k_gap", language, low=left, high=right,
                 ))
+    if do_align and len(q_by_k) > 1:
+        ladder = sorted(q_by_k)
+        if all(right == left + 1 for left, right in zip(ladder, ladder[1:])):
+            _refuse_clumpp_ladder(q_by_k, ladder, args.align_method, language)
     aligned, perm, meta = align_qs(
         q_by_k, groups, args.anchor_group.strip(), args.align_mode,
         align_groups, args.qmax, do_align, args.align_method,

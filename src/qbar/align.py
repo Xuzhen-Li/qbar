@@ -569,6 +569,19 @@ def _refuse_clumpp_perm_search(k1, method, language):
         raise SystemExit(_msg("clumpp_perm_limit", language, method=method, k1=k1))
 
 
+def _refuse_clumpp_ladder(q_by_k, ks, method, language):
+    """Refuse before any K to K+1 search when a later step is over the limit.
+
+    One transition at K+1 = 9 used to run only after the in-limit steps
+    had already been searched. The limit and the message are unchanged.
+    """
+    if method not in ("clumpp-full", "clumpp-greedy"):
+        return
+    for src in ks[:-1]:
+        k1 = int(q_by_k[src + 1].shape[1])
+        _refuse_clumpp_perm_search(k1, method, language)
+
+
 def _match_clumpp_full_search(q_prev, q_new, mask, method, language):
     """Pad Q and maximise matrix G' over permutations of P."""
     _require_one_new_column(q_prev, q_new, language)
@@ -818,6 +831,7 @@ def align_qs(q_by_k, groups, anchor, mode, align_groups, qmax_cut, do_align, met
         for a, b in zip(ks, ks[1:]):
             if b != a + 1:
                 raise SystemExit(_msg("k_gap", language, k=a + 1))
+        _refuse_clumpp_ladder(q_by_k, ks, method, language)
     perm = {}
     aligned = {}
     meta = {}

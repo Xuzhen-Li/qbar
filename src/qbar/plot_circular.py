@@ -1951,6 +1951,28 @@ def _paint_legend(image, draw, figure, scale):
         )
 
 
+def _glyph_plate(text, font, color):
+    """RGBA glyph with the same anchor on the bbox and the draw call.
+
+    The default bbox anchor is ``la``. Drawing that offset with
+    ``anchor='lt'`` shifts the glyph above the plate and clips the top.
+    ``pad`` clear pixels sit on every side before rotation.
+    """
+    left, top, right, bottom = font.getbbox(text, anchor="lt")
+    pad = 2
+    width = int(math.ceil(float(right) - float(left))) + pad * 2
+    height = int(math.ceil(float(bottom) - float(top))) + pad * 2
+    plate = Image.new("RGBA", (max(width, 1), max(height, 1)), (0, 0, 0, 0))
+    ImageDraw.Draw(plate).text(
+        (pad - float(left), pad - float(top)),
+        text,
+        font=font,
+        fill=_rgb(color) + (255,),
+        anchor="lt",
+    )
+    return plate
+
+
 def _paint_text(image, item, scale, image_override=None):
     # ``image`` is the RGB canvas. Rotation is counterclockwise from east,
     # matching the math angle used for the baseline.
@@ -1959,15 +1981,7 @@ def _paint_text(image, item, scale, image_override=None):
         return
     size = max(8, int(round(item.size * scale)))
     font = _font(size)
-    bbox = font.getbbox(item.text)
-    tw = bbox[2] - bbox[0]
-    th = bbox[3] - bbox[1]
-    pad = 2
-    plate = Image.new("RGBA", (tw + pad * 2, th + pad * 2), (0, 0, 0, 0))
-    ImageDraw.Draw(plate).text(
-        (pad - bbox[0], pad - bbox[1]), item.text, font=font, fill=_rgb(item.color) + (255,),
-        anchor="lt",
-    )
+    plate = _glyph_plate(item.text, font, item.color)
     if item.rot != 0.0:
         plate = plate.rotate(item.rot, expand=True, resample=Image.Resampling.BICUBIC)
     rw, rh = plate.size
