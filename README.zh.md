@@ -70,7 +70,7 @@ python3 -m unittest test_qbar.py test_chromopainter.py test_circular.py
 10-A 10-A 0 0 0 -9
 ```
 
-第三个输入是分组表，分组表是带有表头的制表符分隔（tsv）或逗号分隔（csv）表格文件，用于记录每个样本所属的群体名称，你需要通过 `--groups` 传入该文件，并用 `--id-col` 和 `--group-col` 分别指定样本编号列和分组列的列名。`--id-col` 的默认值是 `analysis_IID`，`--group-col` 的默认值是 `Dong_Grp`。演示表的列名是 `id` 和 `group`，所以下面的命令写了 `--id-col id --group-col group`。
+第三个输入是分组表，分组表是带有表头的制表符分隔（tsv）或逗号分隔（csv）表格文件，用于记录每个样本所属的群体名称，你需要通过 `--groups` 传入该文件，并用 `--id-col` 和 `--group-col` 分别指定样本编号列和分组列的列名。`--id-col` 的默认值是 `analysis_IID`，`--group-col` 的默认值是 `Dong_Grp`。演示表的列名是 `id` 和 `group`，所以下面的命令写了 `--id-col id --group-col group`。`--use-auto-groups` 默认关闭。和 `--auto-groups` 一起用时，`groups_auto.tsv` 里的标签用于排序和树状图，并且不能和 `--groups` 一起用。
 
 ```text
 id	group

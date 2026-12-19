@@ -73,7 +73,7 @@ The second input gives sample IDs either from a PLINK `.fam` file (where the IID
 10-A 10-A 0 0 0 -9
 ```
 
-The third input is a groups table in tsv or csv format with a header row passed via `--groups`, with `--id-col` and `--group-col` naming the columns for sample IDs and group names. `--id-col` defaults to `analysis_IID` and `--group-col` defaults to `Dong_Grp`. The demo table uses `id` and `group`, so the commands below pass `--id-col id --group-col group`. A tsv (tab-separated values) file splits columns with tabs, a csv (comma-separated values) file splits columns with commas, and a header row is the first line that gives each column its name.
+The third input is a groups table in tsv or csv format with a header row passed via `--groups`, with `--id-col` and `--group-col` naming the columns for sample IDs and group names. `--id-col` defaults to `analysis_IID` and `--group-col` defaults to `Dong_Grp`. The demo table uses `id` and `group`, so the commands below pass `--id-col id --group-col group`. A tsv (tab-separated values) file splits columns with tabs, a csv (comma-separated values) file splits columns with commas, and a header row is the first line that gives each column its name. `--use-auto-groups` is off by default. With `--auto-groups`, it uses the labels in `groups_auto.tsv` for ordering and the dendrogram, and it cannot be combined with `--groups`.
 
 ```text
 id	group

@@ -34,7 +34,11 @@ its highest column, lowest index on a tie. threshold names a row admixed
 only when the maximum is below --admix-cut. hclust and kmeans name groups
 G1, G2, ... in order of first appearance. Those two accept --pca with
 --pca-n, a PLINK 1.9 eigenvec with no header. Auto groups do not replace
---groups.
+--groups unless --use-auto-groups is set. That flag is off by default. It
+requires --auto-groups other than none and cannot be combined with
+--groups. When it is set, the labels in groups_auto.tsv order the bars
+and the dendrogram. hclust follows --hclust-dist and --hclust-linkage;
+ward needs --hclust-dist euclidean.
 --palette chooses bar colours. The default is science. classic is the
 previous 20 colours. --color-lock on keeps each aligned column's colour
 from the lowest K unless --color sets that column. The default is off.
@@ -356,6 +360,8 @@ def build_parser(language="en"):
                    help=say("help_flow_weight"))
     p.add_argument("--auto-groups", choices=("none", "major", "threshold", "hclust", "kmeans"),
                    default="none", help=say("help_auto_groups"))
+    p.add_argument("--use-auto-groups", action="store_true", default=False,
+                   help=say("help_use_auto_groups"))
     p.add_argument("--auto-k", type=int, default=None, help=say("help_auto_k"))
     p.add_argument("--admix-cut", type=float, default=0.5, help=say("help_admix_cut"))
     p.add_argument("--auto-g", type=int, default=None, help=say("help_auto_g"))

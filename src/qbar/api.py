@@ -497,7 +497,12 @@ def _apply_donor_perm(donors_by_k, perm):
         donors_by_k[k] = [names[i] for i in order]
 
 
-def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
+def run(
+    args: argparse.Namespace,
+    argv: list[str] | None = None,
+    *,
+    use_auto_groups: bool = False,
+) -> RunResult:
     """Run one plot from a parsed command line.
 
     ``args`` is the ``argparse.Namespace`` from ``build_parser``.
@@ -609,7 +614,15 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
     When ``args.auto_groups`` is ``none`` (the default), the run writes no
     ``groups_auto.tsv`` and no ``groups_auto_summary.txt``. ``major``,
     ``threshold``, ``hclust``, and ``kmeans`` write both. Those groups do
-    not replace ``args.groups`` in the figure order. ``--auto-k`` selects
+    not replace ``args.groups`` in the figure order unless
+    ``use_auto_groups`` is true or ``args.use_auto_groups`` is true.
+    Either one being true turns the option on. The run still writes
+    ``groups_auto.tsv``, then uses those labels as the sample groups for
+    ordering, the dendrogram, the plot, and the summary. It is an error
+    when ``--auto-groups`` is ``none``, and an error together with
+    ``--groups``. Off, auto labels stay in the file and do not replace
+    ``args.groups``. ``hclust`` follows ``--hclust-dist`` and
+    ``--hclust-linkage``; ward needs euclidean. ``--auto-k`` selects
     the aligned matrix and defaults to the largest K. ``threshold`` uses
     ``--admix-cut``, which must be above 0 and at most 1 (default 0.5).
     A row is admixed only when its maximum is below the cut. ``hclust``
@@ -778,6 +791,12 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
         auto_method, auto_k_arg, admix_cut, auto_g, auto_seed, pca_path, pca_n,
         language=language,
     )
+    # Opt-in only. Checked before Q files are read.
+    use_auto = bool(use_auto_groups or getattr(args, "use_auto_groups", False))
+    if use_auto and auto_method == "none":
+        raise SystemExit(_msg("use_auto_groups_needs_method", language))
+    if use_auto and getattr(args, "groups", None):
+        raise SystemExit(_msg("use_auto_groups_rejects_groups", language))
     table_path = getattr(args, "low_confidence_table", None)
     table_rows = None
     if table_path is not None:
@@ -887,9 +906,12 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
             language=language,
         )
     within_group = parse_within(args.within_group, language=language)
-    unknown = sorted(set(within_group) - set(groups))
-    if unknown:
-        print(_msg("within_group_missing", language, names=", ".join(unknown)), file=sys.stderr)
+    # Auto labels are not known yet. The missing-name check waits until
+    # those labels replace groups.
+    if not use_auto:
+        unknown = sorted(set(within_group) - set(groups))
+        if unknown:
+            print(_msg("within_group_missing", language, names=", ".join(unknown)), file=sys.stderr)
     blocks = [x.strip() for x in args.blocks.split(",") if x.strip()] if args.blocks else []
     align_groups = [x.strip() for x in args.align_groups.split(",") if x.strip()]
     do_align = (len(q_by_k) > 1) if args.align is None else args.align
@@ -969,7 +991,7 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
         "pre": args.hclust_pre,
     }
     # Auto groups, including the all-rows byte cap, finish before outdir exists.
-    # The figure still orders by the known groups, not by these labels.
+    # Without --use-auto-groups the figure still orders by the known groups.
     auto_rows = None
     auto_details = {}
     auto_q = None
@@ -1009,6 +1031,11 @@ def run(args: argparse.Namespace, argv: list[str] | None = None) -> RunResult:
             language=language,
             details=auto_details,
         )
+    if use_auto:
+        groups = [row[1] for row in auto_rows]
+        unknown = sorted(set(within_group) - set(groups))
+        if unknown:
+            print(_msg("within_group_missing", language, names=", ".join(unknown)), file=sys.stderr)
     # Ordering, including the byte cap, finishes before outdir is created.
     arranged = apply_order_mode(
         iids, groups, blocks, args.within, within_group, args.rest_name,

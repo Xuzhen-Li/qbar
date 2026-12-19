@@ -50,7 +50,7 @@ jobs:
         env:
           PYTHONHASHSEED: "0"
           PYTHONDONTWRITEBYTECODE: "1"
-        run: python -m unittest -v test_qbar.py test_chromopainter.py test_circular.py
+        run: python -m unittest -v test_qbar.py test_chromopainter.py test_circular.py test_mer_r6_autogroups.py
 
       - name: Test the installed package
         working-directory: ${{ runner.temp }}
@@ -67,6 +67,7 @@ jobs:
           python ${{ github.workspace }}/test_qbar.py
           python ${{ github.workspace }}/test_chromopainter.py
           python ${{ github.workspace }}/test_circular.py
+          python ${{ github.workspace }}/test_mer_r6_autogroups.py
 
       - name: Smoke test the installed qbar command
         run: |

@@ -1155,6 +1155,18 @@ _CATALOG = {
         "en": "Write groups_auto.tsv. none writes nothing (default). major uses the highest column. threshold uses --admix-cut. hclust and kmeans need --auto-g and name groups G1, G2, ... hclust and kmeans can read --pca.",
         "zh": "写 groups_auto.tsv。none 不写（默认）。major 用最高列。threshold 用 --admix-cut。hclust 和 kmeans 需要 --auto-g，组名是 G1、G2。这两种也可以读 --pca。",
     },
+    "help_use_auto_groups": {
+        "en": "Use the groups_auto.tsv labels as the sample groups for ordering, group boundaries, the dendrogram, and the summary. Off by default. Requires --auto-groups other than none. Cannot be combined with --groups. hclust follows --hclust-dist and --hclust-linkage; ward needs --hclust-dist euclidean.",
+        "zh": "把 groups_auto.tsv 的标签当作样本分组，用于排序、组边界、树状图和汇总。默认关闭。需要 --auto-groups 不是 none。不能和 --groups 一起用。hclust 遵循 --hclust-dist 和 --hclust-linkage；ward 需要 --hclust-dist euclidean。",
+    },
+    "use_auto_groups_needs_method": {
+        "en": "--use-auto-groups requires --auto-groups major, threshold, hclust, or kmeans.",
+        "zh": "--use-auto-groups 需要 --auto-groups major、threshold、hclust 或 kmeans。",
+    },
+    "use_auto_groups_rejects_groups": {
+        "en": "--use-auto-groups cannot be combined with --groups.",
+        "zh": "--use-auto-groups 不能和 --groups 一起用。",
+    },
     "help_auto_k": {
         "en": "K of the aligned matrix used for max_q, top_column, and Q clustering. Default: the largest K.",
         "zh": "用于 max_q、top_column 和 Q 聚类的对齐矩阵的 K。默认最大的 K。",

@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `--q-format chromopainter` reads a ChromoPainter `.chunklengths.out` or `.chunkcounts.out` table. K is the donor-column count after optional `--donor-groups` aggregation. `--drop-self` zeros a cell whose recipient id equals the raw donor name before that aggregation. The run writes `chromopainter_donors.tsv`. A row-normalized copying matrix is not an ADMIXTURE ancestry proportion.
 - `--circular` writes a concentric radial layout (`circular.png`, and `circular.svg` / `circular.pdf` when `--vector` asks for them). `--width` is passed through to that figure. A fixed 22 degree opening, centered on `--circular-start-angle`, holds the K labels. `--circular-gap` is the gap between sample-group sectors, not that opening.
 - `CITATION.cff` version is 0.4.0 and date-released is 2026-12-14. `.zenodo.json` has a `version` field of `0.4.0`.
+- `--use-auto-groups` is off by default. When set, the run uses the `groups_auto.tsv` labels for ordering. It stops before the Q matrices are read if `--auto-groups` is `none` or if `--groups` is also set.
 
 ### Changed
 

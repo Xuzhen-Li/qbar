@@ -513,6 +513,12 @@ Write groups_auto.tsv. none writes nothing (default). major uses the highest col
 - Choices: none, major, threshold, hclust, kmeans
 - Default: none
 
+### `--use-auto-groups`
+
+Use the groups_auto.tsv labels as the sample groups for ordering, group boundaries, the dendrogram, and the summary. Off by default. Requires --auto-groups other than none. Cannot be combined with --groups. hclust follows --hclust-dist and --hclust-linkage; ward needs --hclust-dist euclidean.
+
+- Default: false
+
 ### `--auto-k`
 
 K of the aligned matrix used for max_q, top_column, and Q clustering. Default: the largest K.
