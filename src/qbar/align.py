@@ -31,6 +31,12 @@ REPLICATE_PEARSON_METHODS = ("greedy", "hungarian") + GPRIME_METHODS
 JACCARD_SETS = ("dominant", "threshold")
 
 
+# Pearson values inside this window are a tie. A smaller mean squared
+# difference then decides, so a 1-ULP excess on an affine column does not
+# outrank the identical column.
+_PEARSON_TIE = 1e-12
+
+
 def col_pearson(a, b):
     a = np.asarray(a, dtype=float)
     b = np.asarray(b, dtype=float)
@@ -42,7 +48,21 @@ def col_pearson(a, b):
     nb = float(np.linalg.norm(b))
     if na == 0.0 or nb == 0.0:
         return 0.0
-    return float(np.dot(a, b) / (na * nb))
+    r = float(np.dot(a, b) / (na * nb))
+    if r > 1.0:
+        return 1.0
+    if r < -1.0:
+        return -1.0
+    return r
+
+
+def _col_mse(a, b):
+    """Mean squared difference. Same ordering as ``||a - b||_2`` for equal lengths."""
+    d = np.asarray(a, dtype=float) - np.asarray(b, dtype=float)
+    n = int(d.shape[0])
+    if n == 0:
+        return 0.0
+    return float(np.dot(d, d) / n)
 
 
 def anchor_perm(q, groups, anchor, *, language="en"):
@@ -94,24 +114,176 @@ def pearson_matrix(q_prev, q_new, mask):
     return r
 
 
+def _mse_matrix(q_prev, q_new, mask):
+    """mse[c, j] = mean((prev column c - new column j)^2) on the mask."""
+    k_old = q_prev.shape[1]
+    k_new = q_new.shape[1]
+    out = np.zeros((k_old, k_new))
+    for c in range(k_old):
+        for j in range(k_new):
+            out[c, j] = _col_mse(q_prev[mask, c], q_new[mask, j])
+    return out
+
+
+def _snap_pearson(values, tol):
+    """Cardinal cluster anchor for each Pearson value.
+
+    Values are clamped to ``[-1, 1]`` first. Walking the sorted values,
+    a value stays in the current cluster when it is at most ``tol`` above
+    that cluster's lowest member, and the snapped entry is that anchor.
+    A larger gap starts a new cluster. Steps of size ``tol`` therefore do
+    not chain: ``0`` and ``1e-12`` share an anchor while ``2e-12`` keeps
+    its own value. The anchor is the Pearson number, not an ordinal rank.
+    """
+    array = np.asarray(values, dtype=float)
+    array = np.where(np.isfinite(array), array, -1.0)
+    array = np.clip(array, -1.0, 1.0)
+    flat = np.reshape(array, -1)
+    snapped = np.empty(flat.shape[0], dtype=float)
+    if flat.size == 0:
+        return snapped.reshape(array.shape)
+    order = np.argsort(flat, kind="mergesort")
+    anchor = float(flat[int(order[0])])
+    limit = float(tol)
+    for index in order:
+        value = float(flat[int(index)])
+        if value - anchor > limit:
+            anchor = value
+        snapped[int(index)] = anchor
+    return snapped.reshape(array.shape)
+
+
+def _hungarian_weights(pearson, mse):
+    """Exact integer weights ``r_int * M - mse_int``.
+
+    ``r_int`` is ``round(snapped_r * 10**12)`` and ``mse_int`` is
+    ``round(mse * 10**9)``. ``m`` is the number of old columns, the terms
+    in the assignment sum. ``M = (m + 1) * (max_mse_int + 1)`` is larger
+    than every MSE tick on those rows, so one unit of summed Pearson
+    beats any MSE combination, and equal Pearson sums follow the smaller
+    total MSE. The products are Python ints.
+    """
+    snapped = _snap_pearson(pearson, _PEARSON_TIE)
+    mse_arr = np.asarray(mse, dtype=float)
+    n_rows = int(snapped.shape[0]) if snapped.ndim else 1
+    n_cols = int(snapped.shape[1]) if snapped.ndim == 2 else int(snapped.size)
+    r_int = []
+    mse_int = []
+    max_mse_int = 0
+    for i in range(n_rows):
+        r_row = []
+        m_row = []
+        for j in range(n_cols):
+            r_row.append(int(round(float(snapped[i, j]) * 10**12)))
+            raw = float(mse_arr[i, j]) if mse_arr.size else 0.0
+            if not np.isfinite(raw) or raw < 0.0:
+                tick = None
+            else:
+                tick = int(round(raw * 10**9))
+                if tick > max_mse_int:
+                    max_mse_int = tick
+            m_row.append(tick)
+        r_int.append(r_row)
+        mse_int.append(m_row)
+    # A missing MSE loses a tie inside one Pearson sum and cannot invent
+    # a Pearson unit of its own.
+    if any(tick is None for row in mse_int for tick in row):
+        max_mse_int += 1
+    match_count = n_rows
+    big = (match_count + 1) * (max_mse_int + 1)
+    weights = []
+    for i in range(n_rows):
+        row = []
+        for j in range(n_cols):
+            tick = mse_int[i][j]
+            if tick is None:
+                tick = max_mse_int
+            row.append(r_int[i][j] * big - tick)
+        weights.append(row)
+    return weights
+
+
+def _hungarian_maximize(weight):
+    """Maximum-weight injection of each row into a distinct column.
+
+    Kuhn-Munkres by successive shortest augmenting paths, minimizing
+    ``-weight``. Every addition uses Python ints, so the cardinal Pearson
+    sum is not rounded through float64. ``weight`` has at least as many
+    columns as rows. Returns the chosen column for each row.
+    """
+    rows_w = [list(row) for row in weight]
+    n_rows = len(rows_w)
+    if n_rows == 0:
+        return []
+    n_cols = len(rows_w[0])
+    # Column potentials are 1-based. Column 0 is the alternating-tree root.
+    row_pot = [0] * (n_rows + 1)
+    col_pot = [0] * (n_cols + 1)
+    col_row = [0] * (n_cols + 1)
+    predecessor = [0] * (n_cols + 1)
+    for row in range(1, n_rows + 1):
+        col_row[0] = row
+        column = 0
+        slack = [None] * (n_cols + 1)
+        used = [False] * (n_cols + 1)
+        while True:
+            used[column] = True
+            current = col_row[column]
+            delta = None
+            nxt = 0
+            for cand in range(1, n_cols + 1):
+                if used[cand]:
+                    continue
+                cur = -rows_w[current - 1][cand - 1] - row_pot[current] - col_pot[cand]
+                if slack[cand] is None or cur < slack[cand]:
+                    slack[cand] = cur
+                    predecessor[cand] = column
+                if delta is None or slack[cand] < delta:
+                    delta = slack[cand]
+                    nxt = cand
+            for cand in range(n_cols + 1):
+                if used[cand]:
+                    row_pot[col_row[cand]] += delta
+                    col_pot[cand] -= delta
+                else:
+                    slack[cand] -= delta
+            column = nxt
+            if col_row[column] == 0:
+                break
+        while True:
+            prev = predecessor[column]
+            col_row[column] = col_row[prev]
+            column = prev
+            if column == 0:
+                break
+    chosen = [-1] * n_rows
+    for column in range(1, n_cols + 1):
+        if col_row[column] != 0:
+            chosen[col_row[column] - 1] = column - 1
+    return chosen
+
+
 def match_next_hungarian(q_prev, q_new, mask, *, language="en"):
     """Assignment of old columns to distinct new columns maximising the summed Pearson r.
 
-    Solved with scipy.optimize.linear_sum_assignment(maximize=True).
-    The one unassigned new column is put last.
+    Solved with a pure-Python Kuhn-Munkres on exact integers. The one
+    unassigned new column is put last. Scipy is not used.
+
+    Pearson values are clamped to ``[-1, 1]`` and snapped to non-chaining
+    ``_PEARSON_TIE`` cluster anchors. The solver maximises the sum of those
+    cardinal values, then the smaller total mean squared difference. A gap
+    above the tie window stays a Pearson gap: MSE cannot override it. The
+    returned correlations are the clipped Pearson values, not the integer
+    weights.
     """
-    try:
-        from scipy.optimize import linear_sum_assignment
-    except ImportError as exc:
-        raise SystemExit(_msg("align_needs_scipy", language, method="hungarian")) from exc
     k_old = q_prev.shape[1]
     k_new = q_new.shape[1]
     if k_new != k_old + 1:
         raise SystemExit(_msg("k_columns_differ", language))
     r = pearson_matrix(q_prev, q_new, mask)
-    rows, cols = linear_sum_assignment(r, maximize=True)
-    by_row = dict(zip(rows.tolist(), cols.tolist()))
-    perm = [int(by_row[c]) for c in range(k_old)]
+    weights = _hungarian_weights(r, _mse_matrix(q_prev, q_new, mask))
+    chosen = _hungarian_maximize(weights)
+    perm = [int(chosen[c]) for c in range(k_old)]
     rs = [float(r[c, perm[c]]) for c in range(k_old)]
     rest = [j for j in range(k_new) if j not in set(perm)]
     perm.append(int(rest[0]))
@@ -397,6 +569,19 @@ def _refuse_clumpp_perm_search(k1, method, language):
         raise SystemExit(_msg("clumpp_perm_limit", language, method=method, k1=k1))
 
 
+def _refuse_clumpp_ladder(q_by_k, ks, method, language):
+    """Refuse before any K to K+1 search when a later step is over the limit.
+
+    One transition at K+1 = 9 used to run only after the in-limit steps
+    had already been searched. The limit and the message are unchanged.
+    """
+    if method not in ("clumpp-full", "clumpp-greedy"):
+        return
+    for src in ks[:-1]:
+        k1 = int(q_by_k[src + 1].shape[1])
+        _refuse_clumpp_perm_search(k1, method, language)
+
+
 def _match_clumpp_full_search(q_prev, q_new, mask, method, language):
     """Pad Q and maximise matrix G' over permutations of P."""
     _require_one_new_column(q_prev, q_new, language)
@@ -612,13 +797,22 @@ def match_next(q_prev, q_new, mask, method="greedy", jaccard_set="dominant", jac
     perm = []
     rs = []
     for c in range(k_old):
-        best_j, best_r = None, -2.0
+        best_j, best_r, best_mse = None, -2.0, None
+        prev_col = q_prev[mask, c]
         for j in range(k_new):
             if j in used:
                 continue
-            r = col_pearson(q_prev[mask, c], q_new[mask, j])
-            if r > best_r:
-                best_r, best_j = r, j
+            new_col = q_new[mask, j]
+            r = col_pearson(prev_col, new_col)
+            mse = _col_mse(prev_col, new_col)
+            if best_j is None or r > best_r + _PEARSON_TIE:
+                take = True
+            elif abs(r - best_r) <= _PEARSON_TIE and mse < best_mse:
+                take = True
+            else:
+                take = False
+            if take:
+                best_r, best_j, best_mse = r, j, mse
         perm.append(int(best_j))
         used.add(best_j)
         rs.append(float(best_r))
@@ -637,6 +831,7 @@ def align_qs(q_by_k, groups, anchor, mode, align_groups, qmax_cut, do_align, met
         for a, b in zip(ks, ks[1:]):
             if b != a + 1:
                 raise SystemExit(_msg("k_gap", language, k=a + 1))
+        _refuse_clumpp_ladder(q_by_k, ks, method, language)
     perm = {}
     aligned = {}
     meta = {}

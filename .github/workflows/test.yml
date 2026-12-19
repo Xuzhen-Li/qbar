@@ -17,8 +17,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        python-version: ["3.9", "3.14", "3.15"]
+        # ubuntu-latest is Ubuntu 26.04 and has no Python 3.9 build.
+        # The 3.9 job stays on ubuntu-24.04. requires-python remains >=3.9.
+        include:
+          - os: ubuntu-24.04
+            python-version: "3.9"
+          - os: ubuntu-latest
+            python-version: "3.12"
+          - os: ubuntu-latest
+            python-version: "3.13"
+          - os: macos-latest
+            python-version: "3.9"
+          - os: macos-latest
+            python-version: "3.12"
+          - os: macos-latest
+            python-version: "3.13"
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -31,13 +44,13 @@ jobs:
       - name: Install qbar
         run: |
           python -m pip install --upgrade pip
-          python -m pip install .
+          python -m pip install '.[config]'
 
       - name: Test the checkout import
         env:
           PYTHONHASHSEED: "0"
           PYTHONDONTWRITEBYTECODE: "1"
-        run: python -m unittest -v test_qbar.py
+        run: python -m unittest -v test_qbar.py test_chromopainter.py test_circular.py test_mer_r6_autogroups.py
 
       - name: Test the installed package
         working-directory: ${{ runner.temp }}
@@ -45,7 +58,16 @@ jobs:
           QBAR_TEST_INSTALLED: "1"
           PYTHONHASHSEED: "0"
           PYTHONDONTWRITEBYTECODE: "1"
-        run: python ${{ github.workspace }}/test_qbar.py
+        # Run each file as a script. From this directory, Python 3.12
+        # treats an absolute path passed to `python -m unittest` as a
+        # module name and cannot import it. Each file drops the checkout
+        # from sys.path when QBAR_TEST_INSTALLED is 1, so qbar comes
+        # from site-packages.
+        run: |
+          python ${{ github.workspace }}/test_qbar.py
+          python ${{ github.workspace }}/test_chromopainter.py
+          python ${{ github.workspace }}/test_circular.py
+          python ${{ github.workspace }}/test_mer_r6_autogroups.py
 
       - name: Smoke test the installed qbar command
         run: |

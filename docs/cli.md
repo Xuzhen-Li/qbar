@@ -28,8 +28,32 @@ One or more matrix files, a quoted wildcard, or a directory. The default reads .
 
 Matrix layout to read
 
-- Choices: admixture, meanq, qopt
+- Choices: admixture, meanq, qopt, chromopainter
 - Default: admixture
+
+### `--donor-groups`
+
+TSV or CSV mapping ChromoPainter donor columns to donor groups. Used only with --q-format chromopainter. Every donor column must be listed.
+
+- Default: not set
+
+### `--donor-col`
+
+Donor-name column in --donor-groups. The default accepts donor, donor_id, or id.
+
+- Default: not set
+
+### `--donor-group-col`
+
+Donor-group column in --donor-groups. The default accepts group, pop, or population.
+
+- Default: not set
+
+### `--drop-self`
+
+With --q-format chromopainter, set a cell to 0 when the recipient id equals the donor name, before grouping and row normalization.
+
+- Default: false
 
 ### `--fam`
 
@@ -201,7 +225,7 @@ all: everyone in the mask is used for alignment, and greedy, hungarian, pong, ja
 
 ### `--align-method`
 
-greedy takes the unused column with the highest Pearson value, one old column at a time (default). hungarian is the one-to-one match with the largest sum of Pearson values. pong allows one column from the previous K to split into two (Behr 2016); column 3 of align.tsv is the pong similarity and an extra split_parent column is written. jaccard matches one-to-one on sets of people; see --jaccard-set. clumpp-full pads the previous Q with one zero column and searches every permutation of the next Q to maximize G', keeping the lexicographically smallest permutation on a tie, and stops when K+1 is above 8. clumpp-greedy returns the same permutation as clumpp-full on one K to K+1 pair; the published Greedy differs only with more than two runs at one K. clumpp-largek pads the previous Q with one zero column and repeatedly locks the highest remaining column pair by column G', breaking ties by the smaller new-column index and then the smaller old-column index. clumppling-ilp assigns each column of the next Q to one column of the previous Q, requires every previous column to receive at least one, minimizes that squared-difference cost, and places the extra column last.
+greedy takes the unused column with the highest Pearson value, one old column at a time (default). hungarian is the one-to-one match with the largest sum of Pearson values. pong allows one column from the previous K to split into two (Behr 2016); column 3 of align.tsv is the pong similarity and an extra split_parent column is written. jaccard matches one-to-one on sets of people; see --jaccard-set. clumpp-full pads the previous Q with one zero column and searches every permutation of the next Q to maximize G', keeping the lexicographically smallest permutation on a tie, and stops when K+1 is above 8. clumpp-greedy returns the same permutation as clumpp-full on one K to K+1 pair; the published Greedy differs only with more than two runs at one K. clumpp-largek pads the previous Q with one zero column and repeatedly locks the highest remaining column pair by column G', breaking ties by the smaller new-column index and then the smaller old-column index. clumppling-ilp assigns each column of the next Q to one column of the previous Q, requires every previous column to receive at least one, minimizes that squared-difference cost, and places the extra column last. clumpp-full, clumpp-greedy, and clumpp-largek match within-K replicates by Pearson even though their cross-K scores use G'.
 
 - Choices: greedy, hungarian, pong, jaccard, clumpp-full, clumpp-greedy, clumpp-largek, clumppling-ilp
 - Default: greedy
@@ -292,6 +316,30 @@ off or on. Default off. on keeps each aligned column's colour from the lowest K,
 Also write panel_grey.png. Each pixel is round(0.2126*R + 0.7152*G + 0.0722*B) on all three channels. Default off.
 
 - Default: false
+
+### `--circular`
+
+Also write a concentric circular ancestry figure. One ring per K. --vector off still writes circular.png. pdf, svg, and both also write those vector files.
+
+- Default: false
+
+### `--circular-core-group`
+
+Group drawn at the centre of --circular when no dendrogram is drawn, or marked on the rim when a dendrogram is drawn. It must be one of the sample groups.
+
+- Default: not set
+
+### `--circular-start-angle`
+
+Degrees for the --circular label opening. 90 is 12 o'clock. The default is 90.
+
+- Default: 90.0
+
+### `--circular-gap`
+
+Degrees of empty arc between --circular group sectors. The default is 1.5. A negative value is refused.
+
+- Default: 1.5
 
 ### `--vector`
 
@@ -464,6 +512,12 @@ Write groups_auto.tsv. none writes nothing (default). major uses the highest col
 
 - Choices: none, major, threshold, hclust, kmeans
 - Default: none
+
+### `--use-auto-groups`
+
+Use the groups_auto.tsv labels as the sample groups for ordering, group boundaries, the dendrogram, and the summary. Off by default. Requires --auto-groups other than none. Cannot be combined with --groups. hclust follows --hclust-dist and --hclust-linkage; ward needs --hclust-dist euclidean.
+
+- Default: false
 
 ### `--auto-k`
 

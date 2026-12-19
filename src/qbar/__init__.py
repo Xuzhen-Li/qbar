@@ -1,4 +1,4 @@
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 # Re-export the implementation so `import qbar` exposes the same names as
 # before, except the drawing helpers, which load on first use.
