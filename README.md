@@ -2,7 +2,11 @@
 
 [中文](README.zh.md)
 
-qbar is a command-line tool that reads ADMIXTURE Q matrix files (.Q), sorts samples, aligns columns across K values, and draws population structure bar plots in PNG and PDF formats. An ADMIXTURE Q matrix file is a table that shows how much of each sample's genetic makeup comes from each ancestral group, where K is the number of ancestral groups tested. A population structure bar plot draws each sample as a vertical bar split into colored segments for those ancestral proportions, and aligning columns keeps the colors consistent from K-1 to K. Everything runs from one script: `python3 qbar.py`.
+qbar aligns consecutive K to K+1, including when K+1 is above 8, reports each new column's parent share and runner-up share, resamples rows to record how often a column match returns, and can log where alignment methods disagree. `clumpp-full` and `clumpp-greedy` stop when K+1 is above 8. `clumpp-largek` and the other methods continue.
+
+These are fixed-Q diagnostics. They summarize the structure of the Q matrix. They are not proof that an ancestral population existed, that a split across K is a dated admixture event, or that the admixture model fits the genotypes (R8). Lawson, van Dorp and Falush 2018, Nature Communications 9:3258, [https://doi.org/10.1038/s41467-018-05257-7](https://doi.org/10.1038/s41467-018-05257-7). evalAdmix: Garcia-Erill and Albrechtsen 2020, Molecular Ecology Resources, [https://doi.org/10.1111/1755-0998.13171](https://doi.org/10.1111/1755-0998.13171).
+
+qbar also sorts samples and draws population structure bar plots in PNG and PDF. A Q matrix is a table of per-sample proportions, and K is the column count. A bar plot draws each sample as a vertical bar split into colored segments. Aligning columns keeps those colors consistent from K-1 to K. The command is `python3 qbar.py`.
 
 ![Demo panel](docs/img/a_demo_panel.png)
 
@@ -10,12 +14,12 @@ qbar is a command-line tool that reads ADMIXTURE Q matrix files (.Q), sorts samp
 
 To run qbar, you need to open a terminal, which is a text window where you type commands to control your computer. On macOS, open the Terminal app; on Linux, open a Linux terminal; on Windows, use WSL (Windows Subsystem for Linux, a feature that lets you run a Linux terminal on Windows). After opening the terminal, go to the qbar folder and type your commands there.
 
-A browser page that runs the same program is described in [docs/web.md](docs/web.md).
+A browser page draws the bar plot for ADMIXTURE-style Q files. Within-K replicates (`--replicates`), ChromoPainter input, and the circular layout are command-line only. The page is described in [docs/web.md](docs/web.md).
 The documentation index is [docs/README.md](docs/README.md). The walk-through is [docs/tutorial.md](docs/tutorial.md).
 
 ## Install
 
-qbar needs Python 3, numpy, and Pillow. scipy is needed only for `--within hclust` or `--within-group X=hclust` (and all `--hclust-*` options), and for `--align-method` `hungarian`, `pong` and `jaccard`. Hclust (hierarchical clustering) groups similar samples together automatically, while alignment methods like greedy, hungarian, pong, and jaccard are different mathematical ways to match ancestral group columns from K-1 to K. Default greedy alignment and everything else need only numpy and Pillow, though scipy is already in `requirements.txt`.
+qbar needs Python 3. The published install (`requirements.txt` and `pip install .`) includes numpy, scipy, and Pillow. Hierarchical clustering (`--within hclust`, `--within-group X=hclust`, and the `--hclust-*` options) calls scipy. `--align-method hungarian` is pure Python and does not require scipy. `--align-method pong` and `jaccard` call `scipy.optimize.linear_sum_assignment`, and `clumppling-ilp` calls `scipy.optimize.milp`. `greedy`, `clumpp-full`, `clumpp-greedy`, and `clumpp-largek` do not call scipy. Hclust (hierarchical clustering) groups similar samples together automatically, while alignment methods like greedy, hungarian, pong, and jaccard are different mathematical ways to match ancestral group columns from K-1 to K. GitHub Actions runs the tests on Python 3.9, 3.12, and 3.13.
 
 ```bash
 git clone https://github.com/Xuzhen-Li/qbar.git
@@ -39,17 +43,17 @@ pip install .
 
 The installed command is `qbar`. `python3 qbar.py` still runs the program from a checkout.
 
-qbar was tested on Python 3.13.5, numpy 2.5.4, Pillow 12.3.0, and scipy 1.18.1. You can run the self-check to verify that the program works on your machine:
+A local check used Python 3.13.5, numpy 2.5.4, Pillow 12.3.0, and scipy 1.18.1. GitHub Actions installs `.[config]` and runs:
 
 ```bash
-python3 test_qbar.py
+python3 -m unittest test_qbar.py test_chromopainter.py test_circular.py test_mer_r6_autogroups.py
 ```
 
-75 tests pass. New features do not change defaults: with no new options, results are the same as before.
+New features do not change defaults: with no new options, results are the same as before.
 
 ## Input files
 
-The first input is a Q matrix (`.Q`) with ancestry proportions, which has one row per person. Ancestry proportions are numbers that add up to 1 across each row and tell what fraction of a person's genetic makeup comes from each ancestral group. qbar rejects a loaded NaN, and rejects a loaded value below -1e-6 or above 1+1e-4. A row is still drawn, with a warning, when abs(sum - 1) > 0.05 on the loaded floats. Only a whitespace-separated numeric `.Q` or `.q` file is read. A directory passed to `--q` includes `.Q` and `.q` files.
+The first input is a Q matrix (`.Q`) with ancestry proportions, which has one row per person. Ancestry proportions are numbers that add up to 1 across each row and tell what fraction of a person's genetic makeup comes from each ancestral group. qbar rejects a loaded NaN, and rejects a loaded value below -1e-6 or above 1+1e-4. A row is still drawn, with a warning, when abs(sum - 1) > 0.05 on the loaded floats. Only a whitespace-separated numeric `.Q` or `.q` file is read. A directory passed to `--q` includes `.Q` and `.q` files. `--q-format meanq` reads `.meanQ` and `.meanq` from that directory, and `qopt` reads `.qopt` and `.QOPT`. `--q-format chromopainter` refuses a directory; pass the painting files or a quoted wildcard.
 
 ```text
 0.048906 0.126240 0.516154 0.158683 0.000010 0.002808 0.000010 0.147189
@@ -69,7 +73,7 @@ The second input gives sample IDs either from a PLINK `.fam` file (where the IID
 10-A 10-A 0 0 0 -9
 ```
 
-The third input is a groups table in tsv or csv format with a header row passed via `--groups`, with `--id-col` and `--group-col` naming the columns for sample IDs and group names. A tsv (tab-separated values) file splits columns with tabs, a csv (comma-separated values) file splits columns with commas, and a header row is the first line that gives each column its name.
+The third input is a groups table in tsv or csv format with a header row passed via `--groups`, with `--id-col` and `--group-col` naming the columns for sample IDs and group names. `--id-col` defaults to `analysis_IID` and `--group-col` defaults to `Dong_Grp`. The demo table uses `id` and `group`, so the commands below pass `--id-col id --group-col group`. A tsv (tab-separated values) file splits columns with tabs, a csv (comma-separated values) file splits columns with commas, and a header row is the first line that gives each column its name. `--use-auto-groups` is off by default. With `--auto-groups`, it uses the labels in `groups_auto.tsv` for ordering and the dendrogram, and it cannot be combined with `--groups`.
 
 ```text
 id	group
@@ -271,7 +275,7 @@ When you provide 2 or more K values, columns are aligned across K (this is on by
 
 `--align-method` accepts `greedy`, `hungarian`, `pong`, or `jaccard`. `greedy` is the default, and all methods use the same set of people. [Choosing an alignment method](docs/choosing-alignment-method.md) states what each method compares.
 
-* `greedy`: goes through `C1`, `C2`, ... in order and picks the unused new column with the highest Pearson r, breaking ties by picking the lower column index, and warns on `stderr` when Pearson is less than 0.5. Pearson r (correlation coefficient) is a number from -1 to 1 that measures how closely two columns of numbers follow the same pattern, and `stderr` (standard error) is the terminal text stream used for warning messages. It is fast and works fine when columns clearly match, though the starting column order can affect the result.
+* `greedy`: goes through `C1`, `C2`, ... in order and picks the unused new column with the highest Pearson r. Pearson is clamped to [-1, 1]. When two unused columns differ by at most 1e-12, the smaller mean squared difference wins, and an equal distance keeps the earlier column. It warns on `stderr` when Pearson is less than 0.5. Pearson r (correlation coefficient) is a number from -1 to 1 that measures how closely two columns of numbers follow the same pattern, and `stderr` (standard error) is the terminal text stream used for warning messages. It is fast and works fine when columns clearly match, though the starting column order can affect the result.
 * `hungarian`: finds the best overall one-to-one Pearson match across all columns at once. A one-to-one match pairs each old column with a unique new column to maximize the total correlation score. Use it when `greedy` warns about a low Pearson score or when two columns compete for the same match; it gives the same order as `greedy` on the demo.
 * `pong`: follows the idea of Behr et al. 2016, using qbar's own implementation rather than pong's code. It computes similarity from pong manual eq. 1 over people with `a_i + b_i > 0` (pong's code instead uses people with a value of at least `0.1/K`), where `a_i` and `b_i` are a person's ancestry values in the two columns being compared. It tests every pair of new columns as a single merged column; the old column matched to the winning pair is the split parent, and which half keeps the parent's place follows qbar's own convention. Its `align.tsv` columns are `K_to`, `n_mask`, `pong_sim`, and `split_parent`, and it prints no Pearson warning. Use it when one ancestral component splits in two from K-1 to K; it gives the same order as `greedy` on the demo.
 * `jaccard`: qbar's own method that matches columns by who is mostly in each column. `--jaccard-set` can be `dominant` (default, the set of people whose highest column is that column) or `threshold` (people with membership at least `--jaccard-cut`, default `0.5`); the Jaccard score is the number of shared people divided by all people in either set. Its `align.tsv` columns are `K_to`, `n_mask`, and `jaccard`. In contrast to tools like CLUMPAK and CLUMPP, which align by full Q-matrix similarity, `jaccard` uses member-set overlap (counting shared people rather than comparing exact ancestry fractions). One caveat is that with `--anchor-group`, the anchored component can leave `C1` (in the demo from K10 to K12, `W-Ad` stays at `C1` while `WWE1` becomes `C10`). Try `threshold` when many people are admixed (meaning their ancestry is split across multiple groups).
@@ -386,8 +390,8 @@ Help, errors, and warnings are English. `--language zh` selects the previous Chi
 - `hclust requires scipy (scipy.cluster.hierarchy)`
   Install scipy to use `--within hclust`.
 
-- `--align-method hungarian requires scipy (scipy.optimize)`
-  This error (which names `hungarian`, `pong`, or `jaccard` depending on which method you chose) means you need to install `scipy` with `pip install scipy` (already in `requirements.txt`) or use the default `greedy` method.
+- `--align-method pong requires scipy (scipy.optimize)`
+  This error names `pong` or `jaccard`. Those two methods call `scipy.optimize.linear_sum_assignment`. `hungarian` is pure Python and does not raise it. Install scipy with `pip install scipy` (already in `requirements.txt`), or use `greedy` or `hungarian`.
 
 - `--hclust-linkage ward requires --hclust-dist euclidean, got correlation`
   `ward` only works with `euclidean`, so add `--hclust-dist euclidean` or pick `average` or `complete` instead.
@@ -399,3 +403,68 @@ Help, errors, and warnings are English. `--language zh` selects the previous Chi
 * For optimal leaf ordering: Bar-Joseph Z, Gifford DK, Jaakkola TS. Bioinformatics 2001;17 Suppl 1:S22-S29. [https://doi.org/10.1093/bioinformatics/17.suppl_1.S22](https://doi.org/10.1093/bioinformatics/17.suppl_1.S22)
 * For CLUMPP: Jakobsson and Rosenberg 2007 Bioinformatics 23:1801. [https://doi.org/10.1093/bioinformatics/btm233](https://doi.org/10.1093/bioinformatics/btm233)
 * For label switching background (why the same ancestral group can end up in different column numbers across separate runs): Alexander, Novembre and Lange 2009 Genome Res 19:1655. [https://doi.org/10.1101/gr.094052.109](https://doi.org/10.1101/gr.094052.109)
+
+## fastSTRUCTURE, NGSadmix, and ChromoPainter
+
+fastSTRUCTURE writes a posterior mean with no header and no sample column. Raj, Stephens, and Pritchard 2014, Genetics, [https://doi.org/10.1534/genetics.114.164350](https://doi.org/10.1534/genetics.114.164350). `demo/s2/toy.2.meanQ` is a small file in that layout.
+
+```bash
+python3 qbar.py \
+  --q demo/s2/toy.2.meanQ \
+  --ind demo/s2/toy.ind \
+  --q-format meanq \
+  --outdir out/faststructure
+```
+
+NGSadmix writes one line of ancestry proportions per individual, with a trailing space. Skotte, Korneliussen, and Albrechtsen 2013, Genetics, [https://doi.org/10.1534/genetics.113.154138](https://doi.org/10.1534/genetics.113.154138). This repository does not ship a finished `.qopt` file. `cohort.3.qopt` below is a path you supply.
+
+```bash
+python3 qbar.py \
+  --q cohort.3.qopt \
+  --ids ids.txt \
+  --q-format qopt \
+  --outdir out/ngsadmix
+```
+
+`--q-format chromopainter` reads a ChromoPainter `.chunklengths.out` or `.chunkcounts.out` table (Lawson, Hellenthal, Myers, and Falush 2012, PLoS Genetics 8:e1002453, [https://doi.org/10.1371/journal.pgen.1002453](https://doi.org/10.1371/journal.pgen.1002453)). Rows are normalized to sum to 1. That normalized copying matrix is not an ADMIXTURE ancestry proportion. Without `--fam`, `--ids`, or `--ind`, the recipient ids are the sample ids. `--donor-groups` is an optional TSV or CSV that sums donor columns into donor populations. `--donor-col` and `--donor-group-col` name those columns when the header is not the default. `--drop-self` sets a cell to 0 when the recipient id equals the raw donor name, before that sum. K is the donor-column count. Two files from one painting, `.chunklengths.out` and `.chunkcounts.out`, share that count and are refused. Donor counts that are not consecutive integers, such as 4 and 8, are not an ADMIXTURE K series: pass `--no-align` to plot them in donor-file order. After alignment, `chromopainter_donors.tsv` and the circular legend use the drawn column order.
+
+```bash
+python3 qbar.py \
+  --q paint.chunklengths.out \
+  --q-format chromopainter \
+  --donor-groups donors.tsv \
+  --drop-self \
+  --order-mode global-hclust --dendrogram top \
+  --circular \
+  --outdir out/chromopainter
+```
+
+```bash
+python3 qbar.py \
+  --q donors4.chunklengths.out donors8.chunklengths.out \
+  --q-format chromopainter \
+  --no-align \
+  --outdir out/chromopainter-noalign
+```
+
+`--circular` writes `circular.png`. `--vector both` also writes `circular.svg` and `circular.pdf`. The circular figure follows the same idea as AncestryPainter (Feng, Lu, and Xu 2018, Genomics, Proteomics & Bioinformatics 16:382-385, [https://doi.org/10.1016/j.gpb.2018.05.002](https://doi.org/10.1016/j.gpb.2018.05.002)): one ring per K, with a group that can sit in the centre. `--circular-core-group` names one sample group: it is the centre pie when no dendrogram is drawn, and a marked rim sector when a dendrogram is drawn. `--circular-start-angle` defaults to 90, which is 12 o'clock. A fixed 22 degree opening is centered on that angle and holds the K labels. `--circular-gap` defaults to 1.5 and is the gap, in degrees, between sample-group sectors. It is not the 22 degree label opening. The browser page does not draw this figure.
+
+```bash
+python3 qbar.py \
+  --q 'demo/2448/ref2448_pruned.*.Q' \
+  --fam demo/2448/ref2448_pruned.fam \
+  --groups demo/2448/groups.tsv --id-col id --group-col group \
+  --align-method greedy \
+  --circular --circular-core-group CG1 \
+  --outdir out/circular
+```
+
+An ungrouped cohort, with no `--groups`, can put the sample tree in the middle of the rings:
+
+```bash
+python3 qbar.py \
+  --q k2.Q k3.Q k4.Q \
+  --ids ids.txt \
+  --order-mode global-hclust --dendrogram top --circular \
+  --outdir out/radial
+```
