@@ -45,7 +45,7 @@ pip install .
 本机核对用过 Python 3.13.5、`numpy` 2.5.4、`Pillow` 12.3.0 和 `scipy` 1.18.1。GitHub Actions 会安装 `.[config]` 并运行：
 
 ```bash
-python3 -m unittest test_qbar.py test_chromopainter.py test_circular.py
+python3 -m unittest test_qbar.py test_chromopainter.py test_circular.py test_mer_r6_autogroups.py
 ```
 
 ## 输入文件
