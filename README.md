@@ -46,7 +46,7 @@ The installed command is `qbar`. `python3 qbar.py` still runs the program from a
 A local check used Python 3.13.5, numpy 2.5.4, Pillow 12.3.0, and scipy 1.18.1. GitHub Actions installs `.[config]` and runs:
 
 ```bash
-python3 -m unittest test_qbar.py test_chromopainter.py test_circular.py
+python3 -m unittest test_qbar.py test_chromopainter.py test_circular.py test_mer_r6_autogroups.py
 ```
 
 New features do not change defaults: with no new options, results are the same as before.

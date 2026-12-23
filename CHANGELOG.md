@@ -6,13 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
-## 0.4.0 - 2026-12-14
+## 0.4.0 - 2026-12-23
 
 ### Added
 
 - `--q-format chromopainter` reads a ChromoPainter `.chunklengths.out` or `.chunkcounts.out` table. K is the donor-column count after optional `--donor-groups` aggregation. `--drop-self` zeros a cell whose recipient id equals the raw donor name before that aggregation. The run writes `chromopainter_donors.tsv`. A row-normalized copying matrix is not an ADMIXTURE ancestry proportion.
 - `--circular` writes a concentric radial layout (`circular.png`, and `circular.svg` / `circular.pdf` when `--vector` asks for them). `--width` is passed through to that figure. A fixed 22 degree opening, centered on `--circular-start-angle`, holds the K labels. `--circular-gap` is the gap between sample-group sectors, not that opening.
-- `CITATION.cff` version is 0.4.0 and date-released is 2026-12-14. `.zenodo.json` has a `version` field of `0.4.0`.
+- `CITATION.cff` version is 0.4.0 and date-released is 2026-12-23. `.zenodo.json` has a `version` field of `0.4.0`.
 - `--use-auto-groups` is off by default. When set, the run uses the `groups_auto.tsv` labels for ordering. It stops before the Q matrices are read if `--auto-groups` is `none` or if `--groups` is also set.
 
 ### Changed
@@ -22,7 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `col_pearson` is clamped to [-1, 1]. For `greedy` and `hungarian`, when two Pearson values differ by at most 1e-12, the smaller mean squared difference wins. An equal distance keeps the earlier column.
 - Circular SVG and PDF count closed subpaths after merging, and stop at 200000, the same vector budget as the bar figures.
 - Two ChromoPainter files with the same donor-column count name both paths and say that K is that count. Non-consecutive donor counts name `--no-align` instead of `Missing K=`. `--drop-self` that matches zero cells is an error and shows one recipient id and one donor name. Existing `chromopainter_donors.tsv` and `circular.*` outputs, and a non-ASCII PDF label, are refused before the output directory is created. `clumpp-full`, `clumpp-greedy`, and `clumpp-largek` match within-K replicates by Pearson; their cross-K scores use G'.
-- GitHub Actions runs Python 3.9, 3.12, and 3.13, installs `.[config]`, and runs `test_qbar.py`, `test_chromopainter.py`, and `test_circular.py`. The source distribution excludes `/bench`. `bench/results/` is git-ignored.
+- GitHub Actions runs Python 3.9, 3.12, and 3.13, installs `.[config]`, and runs `test_qbar.py`, `test_chromopainter.py`, `test_circular.py`, and `test_mer_r6_autogroups.py`. The source distribution excludes `/bench`. `bench/` and `paper/` are git-ignored.
 
 ## 0.3.0 - 2026-10-26
 
