@@ -53,6 +53,36 @@ A browser page draws the bar plot for ADMIXTURE-style Q files: [https://xuzhen-l
 - Sample IDs, either from a PLINK `.fam` file (IID in column 2) with `--fam`, or from a plain list with one IID per line with `--ids`. Use one of the two.
 - A groups table in tsv or csv with a header row, passed with `--groups`. `--id-col` and `--group-col` name the ID and group columns.
 
+The first input is a Q matrix (`.Q`) with ancestry proportions, which has one row per person. Ancestry proportions are numbers that add up to 1 across each row and tell what fraction of a person's genetic makeup comes from each ancestral group. qbar rejects a loaded NaN, and rejects a loaded value below -1e-6 or above 1+1e-4. A row is still drawn, with a warning, when abs(sum - 1) > 0.05 on the loaded floats. Only a whitespace-separated numeric `.Q` or `.q` file is read. A directory passed to `--q` includes `.Q` and `.q` files. `--q-format meanq` reads `.meanQ` and `.meanq` from that directory, and `qopt` reads `.qopt` and `.QOPT`. `--q-format chromopainter` refuses a directory; pass the painting files or a quoted wildcard.
+
+```text
+0.048906 0.126240 0.516154 0.158683 0.000010 0.002808 0.000010 0.147189
+0.000010 0.856385 0.015772 0.055593 0.052034 0.000010 0.000010 0.020186
+0.000010 0.199419 0.000010 0.770174 0.000010 0.000010 0.000010 0.030357
+0.060011 0.000010 0.888786 0.000010 0.013514 0.018525 0.019134 0.000010
+0.129499 0.643154 0.000010 0.000010 0.019487 0.091643 0.000010 0.116187
+```
+
+The second input gives sample IDs either from a PLINK `.fam` file (where the IID is in column 2) via `--fam`, or from a plain list with one IID per line via `--ids`; use one of these options, not both. A PLINK `.fam` file is a standard genetics table of sample information, and an IID (individual identifier) is the unique name for one sample. If an `--ids` line has more than one whitespace-separated token, qbar keeps the first token and writes a warning to stderr.
+
+```text
+1 1 0 0 0 -9
+1-A 1-A 0 0 0 -9
+1-W 1-W 0 0 0 -9
+10 10 0 0 0 -9
+10-A 10-A 0 0 0 -9
+```
+
+The third input is a groups table in tsv or csv format with a header row passed via `--groups`, with `--id-col` and `--group-col` naming the columns for sample IDs and group names. `--id-col` defaults to `analysis_IID` and `--group-col` defaults to `Dong_Grp`. The demo table uses `id` and `group`, so the commands below pass `--id-col id --group-col group`. A tsv (tab-separated values) file splits columns with tabs, a csv (comma-separated values) file splits columns with commas, and a header row is the first line that gives each column its name. `--use-auto-groups` is off by default. With `--auto-groups`, it uses the labels in `groups_auto.tsv` for ordering and the dendrogram, and it cannot be combined with `--groups`.
+
+```text
+id	group
+1	CG6
+1-A	CG2
+1-W	W-Ad
+10	CG6
+```
+
 ## Output
 
 All results are saved in the folder set by `--outdir`. `panel.png` and `panel.pdf` show all K values stacked together in one figure, while `bar_K*.png` and `bar_K*.pdf` show the bar plot for one K at a time. `order.tsv` lists the final sample order from left to right, and `blocks.tsv` records the start and end positions of each group block on the plot. `align.tsv` gives the alignment scores between K values, `perm_K*.tsv` maps each raw column to its aligned column, and `args.txt` saves the full command you ran. `align_report.tsv` and `align_report.txt` appear only when you add `--align-report`.
