@@ -2,24 +2,13 @@
 
 [中文](README.zh.md)
 
-qbar aligns consecutive K to K+1, including when K+1 is above 8, reports each new column's parent share and runner-up share, resamples rows to record how often a column match returns, and can log where alignment methods disagree. `clumpp-full` and `clumpp-greedy` stop when K+1 is above 8. `clumpp-largek` and the other methods continue.
-
-These are fixed-Q diagnostics. They summarize the structure of the Q matrix. They are not proof that an ancestral population existed, that a split across K is a dated admixture event, or that the admixture model fits the genotypes (R8). Lawson, van Dorp and Falush 2018, Nature Communications 9:3258, [https://doi.org/10.1038/s41467-018-05257-7](https://doi.org/10.1038/s41467-018-05257-7). evalAdmix: Garcia-Erill and Albrechtsen 2020, Molecular Ecology Resources, [https://doi.org/10.1111/1755-0998.13171](https://doi.org/10.1111/1755-0998.13171).
-
-qbar also sorts samples and draws population structure bar plots in PNG and PDF. A Q matrix is a table of per-sample proportions, and K is the column count. A bar plot draws each sample as a vertical bar split into colored segments. Aligning columns keeps those colors consistent from K-1 to K. The command is `python3 qbar.py`.
+qbar sorts ADMIXTURE Q files, aligns ancestry columns across K, orders samples within groups, and draws population structure bar plots in PNG and PDF. It also reports diagnostics for the alignment between consecutive K values, including when K+1 is above 8. It reads fastSTRUCTURE, NGSadmix and ChromoPainter output as well.
 
 ![Demo panel](docs/img/a_demo_panel.png)
 
-## Before you start
-
-To run qbar, you need to open a terminal, which is a text window where you type commands to control your computer. On macOS, open the Terminal app; on Linux, open a Linux terminal; on Windows, use WSL (Windows Subsystem for Linux, a feature that lets you run a Linux terminal on Windows). After opening the terminal, go to the qbar folder and type your commands there.
-
-A browser page draws the bar plot for ADMIXTURE-style Q files. Within-K replicates (`--replicates`), ChromoPainter input, and the circular layout are command-line only. The page is described in [docs/web.md](docs/web.md).
-The documentation index is [docs/README.md](docs/README.md). The walk-through is [docs/tutorial.md](docs/tutorial.md).
-
 ## Install
 
-qbar needs Python 3. The published install (`requirements.txt` and `pip install .`) includes numpy, scipy, and Pillow. Hierarchical clustering (`--within hclust`, `--within-group X=hclust`, and the `--hclust-*` options) calls scipy. `--align-method hungarian` is pure Python and does not require scipy. `--align-method pong` and `jaccard` call `scipy.optimize.linear_sum_assignment`, and `clumppling-ilp` calls `scipy.optimize.milp`. `greedy`, `clumpp-full`, `clumpp-greedy`, and `clumpp-largek` do not call scipy. Hclust (hierarchical clustering) groups similar samples together automatically, while alignment methods like greedy, hungarian, pong, and jaccard are different mathematical ways to match ancestral group columns from K-1 to K. GitHub Actions runs the tests on Python 3.9, 3.12, and 3.13.
+qbar needs Python 3, numpy, scipy and Pillow.
 
 ```bash
 git clone https://github.com/Xuzhen-Li/qbar.git
@@ -29,63 +18,11 @@ python3 -m venv .venv
 python3 -m pip install -r requirements.txt
 ```
 
-After the first PyPI release, install the package with:
-
-```bash
-pip install qbar-plot
-```
-
-That command is not available before the first PyPI release. From a checkout of this repository, install the same package with:
-
-```bash
-pip install .
-```
-
-The installed command is `qbar`. `python3 qbar.py` still runs the program from a checkout.
-
-A local check used Python 3.13.5, numpy 2.5.4, Pillow 12.3.0, and scipy 1.18.1. GitHub Actions installs `.[config]` and runs:
-
-```bash
-python3 -m unittest test_qbar.py test_chromopainter.py test_circular.py test_mer_r6_autogroups.py
-```
-
-New features do not change defaults: with no new options, results are the same as before.
-
-## Input files
-
-The first input is a Q matrix (`.Q`) with ancestry proportions, which has one row per person. Ancestry proportions are numbers that add up to 1 across each row and tell what fraction of a person's genetic makeup comes from each ancestral group. qbar rejects a loaded NaN, and rejects a loaded value below -1e-6 or above 1+1e-4. A row is still drawn, with a warning, when abs(sum - 1) > 0.05 on the loaded floats. Only a whitespace-separated numeric `.Q` or `.q` file is read. A directory passed to `--q` includes `.Q` and `.q` files. `--q-format meanq` reads `.meanQ` and `.meanq` from that directory, and `qopt` reads `.qopt` and `.QOPT`. `--q-format chromopainter` refuses a directory; pass the painting files or a quoted wildcard.
-
-```text
-0.048906 0.126240 0.516154 0.158683 0.000010 0.002808 0.000010 0.147189
-0.000010 0.856385 0.015772 0.055593 0.052034 0.000010 0.000010 0.020186
-0.000010 0.199419 0.000010 0.770174 0.000010 0.000010 0.000010 0.030357
-0.060011 0.000010 0.888786 0.000010 0.013514 0.018525 0.019134 0.000010
-0.129499 0.643154 0.000010 0.000010 0.019487 0.091643 0.000010 0.116187
-```
-
-The second input gives sample IDs either from a PLINK `.fam` file (where the IID is in column 2) via `--fam`, or from a plain list with one IID per line via `--ids`; use one of these options, not both. A PLINK `.fam` file is a standard genetics table of sample information, and an IID (individual identifier) is the unique name for one sample. If an `--ids` line has more than one whitespace-separated token, qbar keeps the first token and writes a warning to stderr.
-
-```text
-1 1 0 0 0 -9
-1-A 1-A 0 0 0 -9
-1-W 1-W 0 0 0 -9
-10 10 0 0 0 -9
-10-A 10-A 0 0 0 -9
-```
-
-The third input is a groups table in tsv or csv format with a header row passed via `--groups`, with `--id-col` and `--group-col` naming the columns for sample IDs and group names. `--id-col` defaults to `analysis_IID` and `--group-col` defaults to `Dong_Grp`. The demo table uses `id` and `group`, so the commands below pass `--id-col id --group-col group`. A tsv (tab-separated values) file splits columns with tabs, a csv (comma-separated values) file splits columns with commas, and a header row is the first line that gives each column its name. `--use-auto-groups` is off by default. With `--auto-groups`, it uses the labels in `groups_auto.tsv` for ordering and the dendrogram, and it cannot be combined with `--groups`.
-
-```text
-id	group
-1	CG6
-1-A	CG2
-1-W	W-Ad
-10	CG6
-```
+The command is `python3 qbar.py` from a checkout. `pip install .` also installs a `qbar` command.
 
 ## Quick start
 
-This quick start runs the bundled 2448-sample demo with K from 2 to 12. Make sure to quote wildcards in your command, and run it from the qbar folder. A wildcard is a symbol like `*` that matches multiple file names at once, and putting quotes around it lets qbar expand the file list itself.
+This runs the bundled 2448-sample demo with K from 2 to 12. Quote the wildcard and run the command from the qbar folder.
 
 ```bash
 python3 qbar.py \
@@ -101,12 +38,20 @@ python3 qbar.py \
   --outdir demo/out
 ```
 
-The terminal shows the following output:
+The terminal shows:
 
 ```text
 demo/out/panel.png
 order	demo/out/order.tsv
 ```
+
+A browser page draws the bar plot for ADMIXTURE-style Q files: [https://xuzhen-li.github.io/qbar/](https://xuzhen-li.github.io/qbar/) ([docs/web.md](docs/web.md)). Within-K replicates (`--replicates`), ChromoPainter input and the circular layout are command-line only.
+
+## Input files
+
+- A Q matrix (`.Q`), one row per sample, with ancestry proportions that add up to 1 across each row.
+- Sample IDs, either from a PLINK `.fam` file (IID in column 2) with `--fam`, or from a plain list with one IID per line with `--ids`. Use one of the two.
+- A groups table in tsv or csv with a header row, passed with `--groups`. `--id-col` and `--group-col` name the ID and group columns.
 
 ## Output
 
@@ -131,6 +76,15 @@ python3 qbar.py --q demo/2448/ref2448_pruned.8.Q --fam demo/2448/ref2448_pruned.
 ```
 
 ![Single K8](docs/img/b_single_K8.png)
+
+## More
+
+- Sorting and within-group clustering: [Sorting](#sorting) in the full notes, and [docs/tutorial.md](docs/tutorial.md).
+- Column alignment methods (greedy, Hungarian, pong-style, Jaccard) and the alignment report: [Column alignment](#column-alignment).
+- Common problems: [Troubleshooting](#troubleshooting).
+- Documentation index: [docs/README.md](docs/README.md).
+
+The alignment diagnostics describe the structure of the Q matrix. They do not show that an ancestral population existed, that a split across K is a dated admixture event, or that the admixture model fits the genotypes. See Lawson, van Dorp and Falush 2018, Nature Communications 9:3258, [https://doi.org/10.1038/s41467-018-05257-7](https://doi.org/10.1038/s41467-018-05257-7), and evalAdmix, Garcia-Erill and Albrechtsen 2020, Molecular Ecology Resources, [https://doi.org/10.1111/1755-0998.13171](https://doi.org/10.1111/1755-0998.13171).
 
 ## Sorting
 
@@ -468,3 +422,7 @@ python3 qbar.py \
   --order-mode global-hclust --dendrogram top --circular \
   --outdir out/radial
 ```
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
